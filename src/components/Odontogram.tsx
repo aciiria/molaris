@@ -1,22 +1,22 @@
-import { fdiTeeth } from '../data/fdiTeethData'
+import { getDentalSurfaceLabel } from '../data/dentalSurfaces'
+import { getVisualCondition } from '../data/findingRules'
+import type { ToothSelection } from '../data/toothSelection'
+import { getToothDiagram } from './toothDiagram'
+import { fdiTeeth, getToothByNumber } from '../data/fdiTeethData'
 import {
   getChartCondition,
-  getDentalSurfaceLabel,
 } from '../data/chartConditions'
 import { ConditionPicker } from './ConditionPicker'
 import type {
   ChartFinding,
   DentalSurface,
   DentalTooth,
-  FdiToothNumber,
 } from '../types/dental'
 
 interface OdontogramProps {
-  selectedTooth: DentalTooth
-  selectedSurfaces: {
-    tooth: FdiToothNumber
-    surfaces: readonly DentalSurface[]
-  } | null
+  selection: ToothSelection
+  onSelectTooth: (tooth: DentalTooth) => void
+  onClearSelection: () => void
   findings: readonly ChartFinding[]
   onSelectSurface: (tooth: DentalTooth, surface: DentalSurface) => void
   onClearTooth: (tooth: DentalTooth) => void
@@ -29,17 +29,10 @@ interface ToothCellProps {
   tooth: DentalTooth
   findings: readonly ChartFinding[]
   selectedSurfaces: readonly DentalSurface[]
+  isWholeToothSelected: boolean
+  onSelectTooth: (tooth: DentalTooth) => void
   onSelectSurface: (tooth: DentalTooth, surface: DentalSurface) => void
   onClearTooth: (tooth: DentalTooth) => void
-}
-
-const surfaceShape: Record<DentalSurface, string> = {
-  B: 'M2 2H46L31 17H17Z',
-  D: 'M46 2V46L31 31V17Z',
-  L: 'M2 46H46L31 31H17Z',
-  M: 'M2 2V46L17 31V17Z',
-  O: 'M17 17H31V31H17Z',
-  I: 'M17 17H31V31H17Z',
 }
 
 function getTeethInChartOrder(arch: DentalTooth['arch']) {
@@ -57,64 +50,46 @@ function getTeethInChartOrder(arch: DentalTooth['arch']) {
   ]
 }
 
-function getSurfaceCondition(
-  findings: readonly ChartFinding[],
-  tooth: DentalTooth,
-  surface: DentalSurface,
-) {
-  for (let index = findings.length - 1; index >= 0; index--) {
-    const finding = findings[index]
-    if (finding.tooth !== tooth.number) continue
-
-    const option = getChartCondition(finding.condition)
-    if (
-      (option && !option.surfaceBased) ||
-      finding.surfaces.includes(surface)
-    ) {
-      return finding.condition
-    }
-  }
-
-  return null
-}
-
 function ToothCell({
   tooth,
   findings,
   selectedSurfaces,
+  isWholeToothSelected,
+  onSelectTooth,
   onSelectSurface,
   onClearTooth,
 }: ToothCellProps) {
   const toothFindings = findings.filter((finding) => finding.tooth === tooth.number)
-  const wholeToothFinding = [...toothFindings].reverse().find(
-    (finding) => !getChartCondition(finding.condition)?.surfaceBased,
-  )
   const isUpper = tooth.arch === 'upper'
-  const isMesialOnRight = tooth.quadrant === 1 || tooth.quadrant === 4
-  const topSurface: DentalSurface = isUpper ? 'B' : 'L'
-  const bottomSurface: DentalSurface = isUpper ? 'L' : 'B'
-  const centralSurface: DentalSurface = tooth.position >= 4 ? 'O' : 'I'
-  const surfaces: DentalSurface[] = isMesialOnRight
-    ? [topSurface, 'M', bottomSurface, 'D', centralSurface]
-    : [topSurface, 'D', bottomSurface, 'M', centralSurface]
+  const toothNumber = (
+    <button
+      type="button"
+      className="tooth-cell-number"
+      aria-label={`Select whole tooth ${tooth.number}`}
+      aria-pressed={isWholeToothSelected}
+      onClick={() => onSelectTooth(tooth)}
+    >
+      {tooth.number}
+    </button>
+  )
 
   return (
     <div
-      className="tooth-cell"
+      className={isWholeToothSelected ? "tooth-cell is-whole-selected" : "tooth-cell"}
       onDoubleClick={(event) => {
         event.preventDefault()
         onClearTooth(tooth)
       }}
     >
-      {!isUpper && <span className="tooth-cell-number">{tooth.number}</span>}
+      {!isUpper && toothNumber}
       <svg
         className="tooth-surface-map"
         viewBox="0 0 48 48"
         role="group"
         aria-label={`Tooth ${tooth.number} chart surfaces`}
       >
-        {surfaces.map((surface) => {
-          const condition = getSurfaceCondition(findings, tooth, surface)
+        {getToothDiagram(tooth).map(({ surface, path }) => {
+          const condition = getVisualCondition(toothFindings, surface)
           const isFocused = selectedSurfaces.includes(surface)
           const label = getDentalSurfaceLabel(tooth, surface)
           const isCentral = surface === 'O' || surface === 'I'
@@ -128,7 +103,7 @@ function ToothCell({
                 condition ? `has-${condition}` : '',
                 isFocused ? 'is-focused' : '',
               ].filter(Boolean).join(' ')}
-              d={surfaceShape[surface]}
+              d={path}
               fill={
                 (condition && getChartCondition(condition)?.color) ?? '#fff'
               }
@@ -150,7 +125,7 @@ function ToothCell({
             </path>
           )
         })}
-        {wholeToothFinding?.condition === 'missing' && (
+        {getVisualCondition(toothFindings) === 'missing' && (
           <text
             className="missing-tooth-mark"
             x="24"
@@ -161,14 +136,15 @@ function ToothCell({
           </text>
         )}
       </svg>
-      {isUpper && <span className="tooth-cell-number">{tooth.number}</span>}
+      {isUpper && toothNumber}
     </div>
   )
 }
 
 export function Odontogram({
-  selectedTooth,
-  selectedSurfaces,
+  selection,
+  onSelectTooth,
+  onClearSelection,
   findings,
   onSelectSurface,
   onClearTooth,
@@ -176,22 +152,23 @@ export function Odontogram({
 }: OdontogramProps) {
   const upperTeeth = getTeethInChartOrder('upper')
   const lowerTeeth = getTeethInChartOrder('lower')
-  const activeSurfaces =
-    selectedSurfaces?.tooth === selectedTooth.number
-      ? selectedSurfaces.surfaces
-      : []
+  const selectedTooth = selection.kind === 'none' ? undefined : getToothByNumber(selection.tooth)
+  const activeSurfaces = selection.kind === 'surfaces' ? selection.surfaces : []
 
   return (
     <section
       id="odontogram-section"
       className="chart-panel"
       aria-labelledby="odontogram-title"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') onClearSelection()
+      }}
     >
       <div className="section-title-row">
         <h2 id="odontogram-title">2D Odontogram</h2>
         <div className="chart-heading-detail">
           <span className="chart-tip">
-            {activeSurfaces.length > 0
+            {selectedTooth && activeSurfaces.length > 0
               ? `Selected: tooth ${selectedTooth.number} · ${activeSurfaces.map((surface) => getDentalSurfaceLabel(selectedTooth, surface)).join(', ')}`
               : 'Select one or more surfaces, then choose a condition'}
           </span>
@@ -205,11 +182,9 @@ export function Odontogram({
               key={tooth.number}
               tooth={tooth}
               findings={findings}
-              selectedSurfaces={
-                selectedSurfaces?.tooth === tooth.number
-                  ? selectedSurfaces.surfaces
-                  : []
-              }
+              selectedSurfaces={selectedTooth?.number === tooth.number ? activeSurfaces : []}
+              isWholeToothSelected={selection.kind === 'tooth' && selection.tooth === tooth.number}
+              onSelectTooth={onSelectTooth}
               onSelectSurface={onSelectSurface}
               onClearTooth={onClearTooth}
             />
@@ -222,11 +197,9 @@ export function Odontogram({
               key={tooth.number}
               tooth={tooth}
               findings={findings}
-              selectedSurfaces={
-                selectedSurfaces?.tooth === tooth.number
-                  ? selectedSurfaces.surfaces
-                  : []
-              }
+              selectedSurfaces={selectedTooth?.number === tooth.number ? activeSurfaces : []}
+              isWholeToothSelected={selection.kind === 'tooth' && selection.tooth === tooth.number}
+              onSelectTooth={onSelectTooth}
               onSelectSurface={onSelectSurface}
               onClearTooth={onClearTooth}
             />
@@ -238,9 +211,7 @@ export function Odontogram({
       </p>
       <ConditionPicker
         tooth={selectedTooth}
-        selectedSurfaces={
-          activeSurfaces
-        }
+        selectedSurfaces={activeSurfaces}
         onApply={onApplyFinding}
       />
     </section>

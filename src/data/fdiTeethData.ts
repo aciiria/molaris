@@ -37,15 +37,20 @@ export const fdiTeeth: DentalTooth[] = quadrants.flatMap(
   ({ quadrant, arch, side, adjective }) =>
     toothPositions.map(({ position, label, type }) => ({
       number: `${quadrant}${position}` as FdiToothNumber,
+      universalNumber: [9 - position, 8 + position, 25 - position, 24 + position][quadrant - 1],
       name: `${adjective} ${label}`,
       type,
       quadrant,
       position,
       arch,
       side,
+      surfaces: ['B', 'L', 'M', 'D', position <= 3 ? 'I' : 'O'],
     })),
 )
 
-export const getToothByNumber = (
-  number: FdiToothNumber,
-): DentalTooth | undefined => fdiTeeth.find((tooth) => tooth.number === number)
+const teethByFdi = new Map<string, DentalTooth>(
+  fdiTeeth.map((tooth) => [tooth.number, tooth]),
+)
+
+export const getToothByNumber = (number: string): DentalTooth | undefined =>
+  teethByFdi.get(number)

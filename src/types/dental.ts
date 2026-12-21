@@ -64,12 +64,14 @@ export type DentalFindings = Partial<
 
 export interface DentalTooth {
   number: FdiToothNumber
+  universalNumber: number
   name: string
   type: ToothType
   quadrant: ToothQuadrant
   position: ToothPosition
   arch: DentalArch
   side: DentalSide
+  surfaces: readonly DentalSurface[]
 }
 
 export type DiagnosticLens =

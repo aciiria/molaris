@@ -1,10 +1,10 @@
 import { useState } from 'react'
+import { getDentalSurfaceLabel } from '../data/dentalSurfaces'
 import {
   conditionCatalog,
   conditionTabs,
   fillingMaterialOptions,
   getChartCondition,
-  getDentalSurfaceLabel,
   statusOptions,
   treatmentOptions,
 } from '../data/chartConditions'
@@ -19,7 +19,7 @@ import type {
 } from '../types/dental'
 
 interface ConditionPickerProps {
-  tooth: DentalTooth
+  tooth: DentalTooth | undefined
   selectedSurfaces: readonly DentalSurface[]
   onApply: (finding: Omit<ChartFinding, 'id' | 'tooth'>) => void
 }
@@ -41,7 +41,7 @@ export function ConditionPicker({
 
   const applyCondition = (condition: ChartConditionType) => {
     const option = getChartCondition(condition)
-    if (!option || (option.surfaceBased && selectedSurfaces.length === 0)) return
+    if (!tooth || !option || (option.surfaceBased && selectedSurfaces.length === 0)) return
 
     onApply({
       condition,
@@ -71,7 +71,7 @@ export function ConditionPicker({
           </select>
         </label>
         <span className="condition-selection-summary">
-          {selectedSurfaces.length > 0
+          {!tooth ? 'Select a tooth to chart a condition' : selectedSurfaces.length > 0
             ? `Tooth ${tooth.number} · ${selectedSurfaces.map((surface) => `${getDentalSurfaceLabel(tooth, surface)} (${surface})`).join(', ')}`
             : `Tooth ${tooth.number} · Select one or more surfaces for surface findings`}
         </span>
@@ -83,9 +83,9 @@ export function ConditionPicker({
             type="button"
             key={item.id}
             className="picker-condition-option"
-            disabled={item.surfaceBased && selectedSurfaces.length === 0}
+            disabled={!tooth || (item.surfaceBased && selectedSurfaces.length === 0)}
             title={
-              item.surfaceBased && selectedSurfaces.length === 0
+              !tooth ? 'Select a tooth first' : item.surfaceBased && selectedSurfaces.length === 0
                 ? 'Select one or more tooth surfaces first'
                 : `Chart ${item.label} on tooth ${tooth.number}`
             }

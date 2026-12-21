@@ -2,8 +2,6 @@ import type {
   ChartConditionType,
   ChartStatusType,
   ChartTreatmentType,
-  DentalSurface,
-  DentalTooth,
   FillingMaterial,
 } from '../types/dental'
 
@@ -187,15 +185,4 @@ export const statusOptions: {
 
 export function getChartCondition(condition: ChartConditionType) {
   return conditionCatalog.find((item) => item.id === condition)
-}
-
-export function getDentalSurfaceLabel(
-  tooth: DentalTooth,
-  surface: DentalSurface,
-) {
-  if (surface === 'B') return tooth.position <= 3 ? 'Labial' : 'Buccal'
-  if (surface === 'L') return tooth.arch === 'upper' ? 'Palatal' : 'Lingual'
-  if (surface === 'O') return 'Occlusal'
-  if (surface === 'I') return 'Incisal'
-  return surface === 'M' ? 'Mesial' : 'Distal'
 }

@@ -1961,6 +1961,10 @@ body {
 
 .tooth-cell-number {
   display: block;
+  padding: 0 1px;
+  border: 0;
+  background: none;
+  cursor: pointer;
   height: 14px;
   color: #657f98;
   font-size: clamp(8px, 0.9vw, 11px);
@@ -1999,8 +2003,14 @@ body {
   stroke-width: 2.4;
 }
 
-.chart-surface-zone.is-central {
+.chart-surface-zone.is-central:not(.is-focused):not(:hover):not(:focus-visible) {
   stroke-width: 1.6;
+}
+
+.tooth-cell.is-whole-selected .tooth-surface-map {
+  outline: 2px solid #429bd0;
+  outline-offset: 0;
+  border-radius: 3px;
 }
 
 .missing-tooth-mark {
@@ -2477,6 +2487,7 @@ body {
   }
 
   .column-resizer {
+    align-self: stretch;
     display: block;
   }
 }

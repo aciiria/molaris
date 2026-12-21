@@ -1,14 +1,15 @@
 import {
   getChartCondition,
-  getDentalSurfaceLabel,
   fillingMaterialOptions,
   statusOptions,
   treatmentOptions,
 } from '../data/chartConditions'
+import { getDentalSurfaceLabel } from '../data/dentalSurfaces'
+import { getConflictingTeeth } from '../data/findingRules'
+import { getToothDiagram } from './toothDiagram'
 import { getToothByNumber } from '../data/fdiTeethData'
 import type {
   ChartFinding,
-  DentalSurface,
 } from '../types/dental'
 
 interface AddedFindingsProps {
@@ -17,25 +18,11 @@ interface AddedFindingsProps {
   onUpdateNotes: (findingId: string, notes: string) => void
 }
 
-const miniSurfacePaths = [
-  'M2 2H46L31 17H17Z',
-  'M46 2V46L31 31V17Z',
-  'M2 46H46L31 31H17Z',
-  'M2 2V46L17 31V17Z',
-  'M17 17H31V31H17Z',
-]
-
 function FindingToothMap({ finding }: { finding: ChartFinding }) {
   const option = getChartCondition(finding.condition)
   const tooth = getToothByNumber(finding.tooth)
   const isWholeTooth = !option?.surfaceBased
-  const topSurface: DentalSurface = tooth?.arch === 'upper' ? 'B' : 'L'
-  const bottomSurface: DentalSurface = tooth?.arch === 'upper' ? 'L' : 'B'
-  const isMesialOnRight = tooth?.quadrant === 1 || tooth?.quadrant === 4
-  const centerSurface: DentalSurface = tooth && tooth.position >= 4 ? 'O' : 'I'
-  const mapSurfaces = isMesialOnRight
-    ? [topSurface, 'M', bottomSurface, 'D', centerSurface] as const
-    : [topSurface, 'D', bottomSurface, 'M', centerSurface] as const
+  if (!tooth) return null
 
   return (
     <svg
@@ -44,9 +31,9 @@ function FindingToothMap({ finding }: { finding: ChartFinding }) {
       aria-label={`Tooth ${finding.tooth} affected area`}
       role="img"
     >
-      {miniSurfacePaths.map((path, index) => {
+      {getToothDiagram(tooth).map(({ path, surface }) => {
         const surfaceAffected =
-          isWholeTooth || finding.surfaces.includes(mapSurfaces[index])
+          isWholeTooth || finding.surfaces.includes(surface)
         return (
           <path
             key={path}
@@ -65,6 +52,8 @@ export function AddedFindings({
   onRemove,
   onUpdateNotes,
 }: AddedFindingsProps) {
+  const conflictingTeeth = getConflictingTeeth(findings)
+
   return (
     <aside className="added-panel" aria-labelledby="added-title">
       <div className="added-heading">
@@ -135,6 +124,9 @@ export function AddedFindings({
                           (item) => item.value === finding.status,
                         )?.label}
                     </span>
+                  )}
+                  {conflictingTeeth.has(finding.tooth) && finding.condition === 'missing' && (
+                    <span className="finding-metadata">Review: Missing overlaps with another finding on this tooth.</span>
                   )}
                   <label className="finding-note-field">
                     <span className="sr-only">

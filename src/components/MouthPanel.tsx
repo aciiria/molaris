@@ -1,6 +1,6 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import type { PointerEvent } from 'react'
-import type { ChartFinding, DentalTooth } from '../types/dental'
+import type { ChartFinding, DentalTooth, FdiToothNumber } from '../types/dental'
 
 const DentalArch3D = lazy(() =>
   import('./DentalArch3D').then((module) => ({
@@ -12,7 +12,7 @@ interface MouthPanelProps {
   jawOpening: number
   onJawOpeningChange: (degrees: number) => void
   findings: readonly ChartFinding[]
-  selectedTooth: DentalTooth
+  selectedToothId: FdiToothNumber | undefined
   onSelectTooth: (tooth: DentalTooth) => void
 }
 
@@ -36,7 +36,7 @@ export function MouthPanel({
   jawOpening,
   onJawOpeningChange,
   findings,
-  selectedTooth,
+  selectedToothId,
   onSelectTooth,
 }: MouthPanelProps) {
   const [expanded, setExpanded] = useState(false)
@@ -169,7 +169,7 @@ export function MouthPanel({
               jawOpening={jawOpening}
               onJawOpeningChange={onJawOpeningChange}
               findings={findings}
-              selectedTooth={selectedTooth}
+              selectedToothId={selectedToothId}
               onSelectTooth={onSelectTooth}
             />
           </Suspense>

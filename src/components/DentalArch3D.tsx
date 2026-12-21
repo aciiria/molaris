@@ -9,6 +9,7 @@ import {
   conditionCatalog,
   getChartCondition,
 } from '../data/chartConditions'
+import { getVisualCondition } from '../data/findingRules'
 import { getToothByNumber } from '../data/fdiTeethData'
 import type {
   ChartConditionType,
@@ -21,12 +22,13 @@ interface DentalArch3DProps {
   jawOpening: number
   onJawOpeningChange: (degrees: number) => void
   findings: readonly ChartFinding[]
-  selectedTooth: DentalTooth
+  selectedToothId: FdiToothNumber | undefined
   onSelectTooth: (tooth: DentalTooth) => void
 }
 
 const MANDIBLE_HINGE_POSITION: [number, number, number] = [0, 0, 0.55]
 
+// Ordinal names in dental-arch.glb are specific to the legacy scan.
 const SCAN_TO_FDI = [
   '18', '17', '16', '15', '14', '13', '12', '11',
   '21', '22', '23', '24', '25', '26', '27', '28',
@@ -66,24 +68,6 @@ function findNamedObject(scene: THREE.Object3D, name: string) {
     }
   })
   return result
-}
-
-function getPrimaryCondition(
-  conditions: readonly ChartConditionType[],
-): ChartConditionType | undefined {
-  const priority: readonly ChartConditionType[] = [
-    'missing',
-    'implant',
-    'retained-root',
-    'crown',
-    'filling',
-    'caries',
-    'fracture',
-    'root-canal-treated',
-    'impacted',
-    'unerupted',
-  ]
-  return priority.find((condition) => conditions.includes(condition))
 }
 
 function setMaterialBaseOpacity(
@@ -198,7 +182,7 @@ function createToothMaterials() {
 interface DentalSceneProps
   extends Pick<
     DentalArch3DProps,
-    'jawOpening' | 'findings' | 'selectedTooth' | 'onSelectTooth'
+    'jawOpening' | 'findings' | 'selectedToothId' | 'onSelectTooth'
   > {
   gumXray: boolean
   hoveredTooth: FdiToothNumber | null
@@ -209,7 +193,7 @@ function DentalScene({
   jawOpening,
   gumXray,
   findings,
-  selectedTooth,
+  selectedToothId,
   hoveredTooth,
   onHoverTooth,
   onSelectTooth,
@@ -280,12 +264,10 @@ function DentalScene({
     [],
   )
   const toothConditions = useMemo(() => {
-    const conditions = new Map<FdiToothNumber, ChartConditionType[]>()
+    const conditions = new Map<FdiToothNumber, ChartFinding[]>()
     for (const finding of findings) {
       const toothFindings = conditions.get(finding.tooth) ?? []
-      if (!toothFindings.includes(finding.condition)) {
-        toothFindings.push(finding.condition)
-      }
+      toothFindings.push(finding)
       conditions.set(finding.tooth, toothFindings)
     }
     return conditions
@@ -310,11 +292,11 @@ function DentalScene({
 
         const toothNumber = getToothNumber(object)
         if (toothNumber) {
-          const condition = getPrimaryCondition(
+          const condition = getVisualCondition(
             toothConditions.get(toothNumber) ?? [],
           )
           const interaction: ToothInteraction =
-            selectedTooth.number === toothNumber
+            selectedToothId === toothNumber
               ? 'selected'
               : hoveredTooth === toothNumber
                 ? 'hovered'
@@ -335,7 +317,7 @@ function DentalScene({
     gumXray,
     mandibleMaterial,
     model,
-    selectedTooth.number,
+    selectedToothId,
     toothConditions,
     toothMaterials,
     hoveredTooth,
@@ -478,12 +460,12 @@ export function DentalArch3D({
   jawOpening,
   onJawOpeningChange,
   findings,
-  selectedTooth,
+  selectedToothId,
   onSelectTooth,
 }: DentalArch3DProps) {
   const [hoveredTooth, setHoveredTooth] = useState<FdiToothNumber | null>(null)
   const [gumXray, setGumXray] = useState(false)
-  const infoTooth = hoveredTooth ?? selectedTooth.number
+  const infoTooth = hoveredTooth ?? selectedToothId
   const infoToothFindings = findings.filter(
     (finding) => finding.tooth === infoTooth,
   )
@@ -523,7 +505,7 @@ export function DentalArch3D({
           <strong>Mandible</strong>
         </div>
         <div className="arch-tooth-info" aria-live="polite">
-          <strong>Tooth {infoTooth}</strong>
+          <strong>{infoTooth ? 'Tooth ' + infoTooth : 'No tooth selected'}</strong>
           <span>
             {statusLabels.length > 0
               ? statusLabels.join(' · ')
@@ -540,7 +522,7 @@ export function DentalArch3D({
             jawOpening={jawOpening}
             gumXray={gumXray}
             findings={findings}
-            selectedTooth={selectedTooth}
+            selectedToothId={selectedToothId}
             hoveredTooth={hoveredTooth}
             onHoverTooth={setHoveredTooth}
             onSelectTooth={onSelectTooth}
