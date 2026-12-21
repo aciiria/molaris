@@ -25,4 +25,13 @@ Assign the format at the asset configuration boundary. The current /dental-arch.
 | Tooth_11 | 23 | 11 |
 | Tooth_16 | 28 | 16 |
 
-Phase 2 preserves the legacy loader and mapping. Version routing and GLB metadata validation are integration work for Phase 3.
+## Phase 3 viewer configuration
+
+The active configuration lives in `src/viewer/dentalModelConfig.ts`. The bundled `/dental-arch.glb` remains set to `legacy-scan`. For a reviewed candidate, use a separate local asset path with version `1` and format `direct-fdi`. Keep the legacy configuration available for rollback.
+
+- Export unique `UpperArch` and `LowerArch` nodes outside one another. Each contains its own gingiva, tooth roots and any bone or auxiliary geometry that should render with that arch.
+- Reserve the `Tooth_` prefix for logical tooth roots. Use names such as `Crown_16` and `Root_16` for children. Put the identity properties on the root only.
+- Export static geometry with axes aligned to the existing camera, which starts on negative Z with positive Y up. Set the model's uniform `scale` in viewer units per exported unit. Set `jawPivot` in viewer units after scaling. The lower arch rotates around the pivot's X axis.
+- The viewer reads exported names before Three.js name deduplication and validates the names, metadata and arch memberships before registering mesh picks. Bad exports leave the 2D chart available. Material slots and textures carry through in the direct path. Highlighting, findings and gingiva transparency modify viewer-owned material copies.
+
+Before activation, review centring, orientation, jaw motion and material appearance against the Phase 2 browser references. Verify picks for all 32 teeth on the candidate export. The automated synthetic GLB verifies the format and hierarchy; it provides no anatomical or production performance benchmark.

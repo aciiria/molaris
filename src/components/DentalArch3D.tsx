@@ -10,10 +10,14 @@ import {
   getChartCondition,
 } from '../data/chartConditions'
 import { getVisualCondition } from '../data/findingRules'
+import { activeDentalModel } from '../viewer/dentalModelConfig'
+import { isWithin, prepareDentalModel } from '../viewer/prepareDentalModel'
+import { applyAuthoredToothAppearance, cloneAuthoredMaterials } from '../viewer/authoredMaterials'
 import { getToothByNumber } from '../data/fdiTeethData'
 import type {
   ChartConditionType,
   ChartFinding,
+  DentalArch,
   DentalTooth,
   FdiToothNumber,
 } from '../types/dental'
@@ -26,49 +30,7 @@ interface DentalArch3DProps {
   onSelectTooth: (tooth: DentalTooth) => void
 }
 
-const MANDIBLE_HINGE_POSITION: [number, number, number] = [0, 0, 0.55]
-
-// Ordinal names in dental-arch.glb are specific to the legacy scan.
-const SCAN_TO_FDI = [
-  '18', '17', '16', '15', '14', '13', '12', '11',
-  '21', '22', '23', '24', '25', '26', '27', '28',
-  '38', '37', '36', '35', '34', '33', '32', '31',
-  '41', '42', '43', '44', '45', '46', '47', '48',
-] satisfies readonly FdiToothNumber[]
-
 type ToothInteraction = 'normal' | 'hovered' | 'selected'
-type DentalArch = 'upper' | 'lower'
-
-function getToothNumber(object: THREE.Object3D): FdiToothNumber | null {
-  let current: THREE.Object3D | null = object
-  while (current) {
-    const match = /^Tooth_(\d{2})$/i.exec(current.name)
-    if (match) {
-      return SCAN_TO_FDI[Number(match[1]) - 1] ?? null
-    }
-    current = current.parent
-  }
-  return null
-}
-
-function isWithin(object: THREE.Object3D, parent: THREE.Object3D) {
-  let current: THREE.Object3D | null = object
-  while (current) {
-    if (current === parent) return true
-    current = current.parent
-  }
-  return false
-}
-
-function findNamedObject(scene: THREE.Object3D, name: string) {
-  let result: THREE.Object3D | undefined
-  scene.traverse((object) => {
-    if (!result && object.name.toLowerCase() === name.toLowerCase()) {
-      result = object
-    }
-  })
-  return result
-}
 
 function setMaterialBaseOpacity(
   material: THREE.Material,
@@ -198,52 +160,19 @@ function DentalScene({
   onHoverTooth,
   onSelectTooth,
 }: DentalSceneProps) {
-  const gltf = useLoader(GLTFLoader, '/dental-arch.glb')
+  const gltf = useLoader(GLTFLoader, activeDentalModel.url)
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
   const upperArchRef = useRef<THREE.Group>(null)
   const lowerArchRef = useRef<THREE.Group>(null)
   const archOpacity = useRef({ upper: 1, lower: 1 })
   const model = useMemo(() => {
-    const scene = gltf.scene.clone(true)
-    const maxilla = findNamedObject(scene, 'Maxilla')
-    const mandible = findNamedObject(scene, 'Mandible')
+    const prepared = prepareDentalModel(gltf, activeDentalModel)
+    const authored = activeDentalModel.format === 'direct-fdi'
+      ? [prepared.upperArch, prepared.lowerJawPivot].flatMap(cloneAuthoredMaterials)
+      : []
+    return { ...prepared, authored }
+  }, [gltf])
 
-    if (!maxilla) {
-      throw new Error('The dental-arch.glb scan is missing its Maxilla mesh.')
-    }
-    if (!mandible) {
-      throw new Error('The dental-arch.glb scan is missing its Mandible mesh.')
-    }
-
-    const upperArch = new THREE.Group()
-    upperArch.name = 'UpperArch'
-    const lowerJawPivot = new THREE.Group()
-    lowerJawPivot.name = 'MandibleJawPivot'
-    lowerJawPivot.position.set(...MANDIBLE_HINGE_POSITION)
-    scene.updateMatrixWorld(true)
-    scene.add(upperArch)
-    scene.add(lowerJawPivot)
-    upperArch.updateMatrixWorld(true)
-    lowerJawPivot.updateMatrixWorld(true)
-    upperArch.attach(maxilla)
-    lowerJawPivot.attach(mandible)
-
-    for (let index = 1; index <= 16; index += 1) {
-      const tooth = findNamedObject(scene, `Tooth_${String(index).padStart(2, '0')}`)
-      if (tooth && !isWithin(tooth, maxilla)) {
-        upperArch.attach(tooth)
-      }
-    }
-
-    for (let index = 17; index <= 32; index += 1) {
-      const tooth = findNamedObject(scene, `Tooth_${String(index).padStart(2, '0')}`)
-      if (tooth && !isWithin(tooth, mandible)) {
-        lowerJawPivot.attach(tooth)
-      }
-    }
-
-    return { upperArch, maxilla, lowerJawPivot }
-  }, [gltf.scene])
   const toothMaterials = useMemo(() => createToothMaterials(), [])
   const gumMaterial = useMemo(
     () =>
@@ -274,6 +203,37 @@ function DentalScene({
   }, [findings])
 
   useEffect(() => {
+    function getInteraction(tooth: FdiToothNumber): ToothInteraction {
+      if (selectedToothId === tooth) return 'selected'
+      return hoveredTooth === tooth ? 'hovered' : 'normal'
+    }
+
+    if (activeDentalModel.format === 'direct-fdi') {
+      for (const { mesh, material, source } of model.authored) {
+        const tooth = model.toothMeshes.get(mesh)
+        const condition = tooth && getVisualCondition(toothConditions.get(tooth) ?? [])
+        const isGingiva = isWithin(mesh, model.upperGingiva) || isWithin(mesh, model.lowerGingiva)
+        const factor = isGingiva && gumXray ? 0.35
+          : condition === 'missing' ? (tooth === selectedToothId ? 0.42 : 0.18)
+          : 1
+        setMaterialBaseOpacity(
+          material,
+          factor * source.opacity,
+          source.transparent || factor < 1,
+          source.depthWrite && factor === 1,
+        )
+        if (tooth) {
+          applyAuthoredToothAppearance(
+            material,
+            source,
+            condition ? getChartCondition(condition)?.color : undefined,
+            getInteraction(tooth),
+          )
+        }
+      }
+      return
+    }
+
     for (const material of [gumMaterial, mandibleMaterial]) {
       setMaterialBaseOpacity(
         material,
@@ -290,22 +250,17 @@ function DentalScene({
       arch.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) return
 
-        const toothNumber = getToothNumber(object)
+        const toothNumber = model.toothMeshes.get(object)
         if (toothNumber) {
           const condition = getVisualCondition(
             toothConditions.get(toothNumber) ?? [],
           )
-          const interaction: ToothInteraction =
-            selectedToothId === toothNumber
-              ? 'selected'
-              : hoveredTooth === toothNumber
-                ? 'hovered'
-                : 'normal'
+          const interaction = getInteraction(toothNumber)
           object.material =
             toothMaterials.get(
               `${getToothByNumber(toothNumber)?.arch ?? 'upper'}:${condition ?? 'healthy'}:${interaction}`,
             ) ?? mandibleMaterial
-        } else if (isWithin(object, model.maxilla)) {
+        } else if (isWithin(object, model.upperGingiva)) {
           object.material = gumMaterial
         } else {
           object.material = mandibleMaterial
@@ -328,8 +283,9 @@ function DentalScene({
       gumMaterial.dispose()
       mandibleMaterial.dispose()
       toothMaterials.forEach((material) => material.dispose())
+      model.authored.forEach(({ material }) => material.dispose())
     },
-    [gumMaterial, mandibleMaterial, toothMaterials],
+    [gumMaterial, mandibleMaterial, model, toothMaterials],
   )
 
   const lowerJawPivot = useRef<THREE.Group | null>(null)
@@ -386,20 +342,20 @@ function DentalScene({
   })
 
   const handlePointerOver = (event: ThreeEvent<PointerEvent>) => {
-    const toothNumber = getToothNumber(event.object)
+    const toothNumber = model.toothMeshes.get(event.object)
     if (!toothNumber) return
     event.stopPropagation()
     onHoverTooth(toothNumber)
   }
 
   const handlePointerOut = (event: ThreeEvent<PointerEvent>) => {
-    if (!getToothNumber(event.object)) return
+    if (!model.toothMeshes.get(event.object)) return
     event.stopPropagation()
     onHoverTooth(null)
   }
 
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
-    const toothNumber = getToothNumber(event.object)
+    const toothNumber = model.toothMeshes.get(event.object)
     const tooth = toothNumber ? getToothByNumber(toothNumber) : undefined
     if (!tooth) return
     event.stopPropagation()

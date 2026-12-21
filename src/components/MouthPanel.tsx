@@ -1,4 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react'
+import { ViewerErrorBoundary } from '../viewer/ViewerErrorBoundary'
 import type { PointerEvent } from 'react'
 import type { ChartFinding, DentalTooth, FdiToothNumber } from '../types/dental'
 
@@ -162,17 +163,19 @@ export function MouthPanel({
         )}
 
         <div className="mouth-viewer">
-          <Suspense
-            fallback={<div className="mouth-loading">Loading mouth scan…</div>}
-          >
-            <DentalArch3D
-              jawOpening={jawOpening}
-              onJawOpeningChange={onJawOpeningChange}
-              findings={findings}
-              selectedToothId={selectedToothId}
-              onSelectTooth={onSelectTooth}
-            />
-          </Suspense>
+          <ViewerErrorBoundary>
+            <Suspense
+              fallback={<div className="mouth-loading">Loading mouth scan…</div>}
+            >
+              <DentalArch3D
+                jawOpening={jawOpening}
+                onJawOpeningChange={onJawOpeningChange}
+                findings={findings}
+                selectedToothId={selectedToothId}
+                onSelectTooth={onSelectTooth}
+              />
+            </Suspense>
+          </ViewerErrorBoundary>
           {expanded && (
             <svg
               className={`mouth-drawing-layer${drawingEnabled ? ' is-enabled' : ''}`}
