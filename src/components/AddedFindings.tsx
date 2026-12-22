@@ -4,8 +4,8 @@ import {
   statusOptions,
   treatmentOptions,
 } from '../data/chartConditions'
-import { dentalRegionLabels, getDentalSurfaceLabel } from '../data/dentalSurfaces'
-import { getConflictingTeeth } from '../data/findingRules'
+import { getDentalSurfaceLabel } from '../data/dentalSurfaces'
+import { clinicalRules, getRootIndicator, getStructuralConflicts, rootIndicatorLabels, rootIndicatorSymbols } from '../data/clinicalRules'
 import { getToothDiagram, toothRegionPath } from './toothDiagram'
 import { getToothByNumber } from '../data/fdiTeethData'
 import type {
@@ -21,13 +21,15 @@ interface AddedFindingsProps {
 function FindingToothMap({ finding }: { finding: ChartFinding }) {
   const option = getChartCondition(finding.condition)
   const tooth = getToothByNumber(finding.tooth)
-  const isWholeTooth = !finding.region && !option?.surfaceBased
+  const scope = clinicalRules[finding.condition].scope
+  const indicator = getRootIndicator(finding)
+  const isWholeTooth = !indicator && scope !== 'surfaces'
   if (!tooth) return null
 
   return (
     <svg
       className={`finding-tooth-map condition-${finding.condition}`}
-      viewBox={finding.region ? "0 0 48 63" : "0 0 48 48"}
+      viewBox={indicator ? "0 0 48 63" : "0 0 48 48"}
       aria-label={`Tooth ${finding.tooth} affected area`}
       role="img"
     >
@@ -43,7 +45,12 @@ function FindingToothMap({ finding }: { finding: ChartFinding }) {
           />
         )
       })}
-      {finding.region && <path d={toothRegionPath} fill={option?.color ?? '#fff'} className="is-affected" />}
+      {indicator && (
+        <>
+          <path d={toothRegionPath} fill={option?.color ?? '#fff'} className="is-affected" />
+          <text className="chart-finding-marker" x="24" y="54" aria-hidden="true">{rootIndicatorSymbols[indicator]}</text>
+        </>
+      )}
     </svg>
   )
 }
@@ -53,7 +60,7 @@ export function AddedFindings({
   onRemove,
   onUpdateNotes,
 }: AddedFindingsProps) {
-  const conflictingTeeth = getConflictingTeeth(findings)
+  const structuralConflicts = getStructuralConflicts(findings)
 
   return (
     <aside className="added-panel" aria-labelledby="added-title">
@@ -77,14 +84,17 @@ export function AddedFindings({
           {findings.map((finding) => {
             const option = getChartCondition(finding.condition)
             const tooth = getToothByNumber(finding.tooth)
-            const surfaceText = finding.region ? dentalRegionLabels[finding.region] :
+            const indicator = getRootIndicator(finding)
+            const scope = clinicalRules[finding.condition].scope
+            const surfaceText = finding.rootSurface && tooth ? `Root · ${getDentalSurfaceLabel(tooth, finding.rootSurface)}`
+              : indicator ? rootIndicatorLabels[indicator] :
               finding.surfaces.length > 0
                 ? tooth
                   ? finding.surfaces
                       .map((surface) => getDentalSurfaceLabel(tooth, surface))
                       .join(', ')
                   : finding.surfaces.join(', ')
-                : 'Whole tooth'
+                : scope === 'crown' ? 'Whole crown' : scope === 'position' ? 'Tooth position' : 'Whole tooth'
 
             return (
               <article
@@ -113,6 +123,10 @@ export function AddedFindings({
                       : ''}
                   </span>
                   <span className="finding-surfaces">{surfaceText}</span>
+                  <span className="finding-metadata">
+                    {finding.supersededBy ? 'Previous grade' : finding.recordKind === 'planned' ? 'Planned treatment' : 'Existing finding'}
+                    {finding.mobilityGrade ? ` · Grade ${finding.mobilityGrade}` : ''}
+                  </span>
                   {(finding.treatment || finding.status) && (
                     <span className="finding-metadata">
                       {finding.treatment &&
@@ -126,8 +140,8 @@ export function AddedFindings({
                         )?.label}
                     </span>
                   )}
-                  {conflictingTeeth.has(finding.tooth) && finding.condition === 'missing' && (
-                    <span className="finding-metadata">Review: Missing overlaps with another finding on this tooth.</span>
+                  {finding.recordKind !== 'planned' && !finding.supersededBy && structuralConflicts.get(finding.tooth)?.has(finding.condition) && (
+                    <span className="finding-metadata">Review: Structural findings on this tooth may conflict.</span>
                   )}
                   <label className="finding-note-field">
                     <span className="sr-only">

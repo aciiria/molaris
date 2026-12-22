@@ -1,3 +1,5 @@
+import { getSelectedTarget } from '../data/toothSelection'
+import { clinicalRules, isExistingFinding } from '../data/clinicalRules'
 import type { ToothSelection } from '../data/toothSelection'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentRef } from 'react'
@@ -9,12 +11,12 @@ import {
   conditionCatalog,
   getChartCondition,
 } from '../data/chartConditions'
-import { getToothLevelVisualCondition } from '../data/findingRules'
+import { getStructuralAppearance, getToothLevelVisualCondition } from '../data/findingRules'
 import { activeDentalModel, dentalCamera } from '../viewer/dentalModelConfig'
 import { DentalAssetLoader } from '../viewer/dentalAssetLoader'
-import { getChartSurfaceForHit, isVisible, pickPhase7Surface } from '../viewer/phase7Picking'
+import { getChartSurfaceForHit, getRootSurfaceForHit, isVisible, pickPhase7Surface } from '../viewer/phase7Picking'
 import { isWithin, prepareDentalModel, setDentalVisibility } from '../viewer/prepareDentalModel'
-import { attachAnatomicalTint, getAnatomicalFindingColors } from '../viewer/anatomicalTint'
+import { attachAnatomicalTint, getAnatomicalFindingColors, getAnatomicalRootSurfaceColors } from '../viewer/anatomicalTint'
 import { applyAuthoredToothAppearance, cloneAuthoredMaterials } from '../viewer/authoredMaterials'
 import { getToothByNumber } from '../data/fdiTeethData'
 import type {
@@ -22,6 +24,7 @@ import type {
   ChartFinding,
   DentalArch,
   DentalArea,
+  RootSurface,
   DentalTooth,
   FdiToothNumber,
 } from '../types/dental'
@@ -31,8 +34,12 @@ interface DentalArch3DProps {
   onJawOpeningChange: (degrees: number) => void
   findings: readonly ChartFinding[]
   selection: ToothSelection
-  onSelectTooth: (tooth: DentalTooth) => void
-  onSelectSurface: (tooth: DentalTooth, surface: DentalArea) => void
+  onSelectTooth: (tooth: DentalTooth, additive?: boolean) => void
+  onSelectSurface: (tooth: DentalTooth, surface: DentalArea, additive?: boolean, rootSurface?: RootSurface) => void
+}
+
+function setCrownMeshVisible(mesh: THREE.Mesh, visible: boolean) {
+  mesh.visible = visible
 }
 
 type ToothInteraction = 'normal' | 'hovered' | 'selected'
@@ -225,19 +232,21 @@ function DentalScene({
   }, [findings])
 
   const anatomicalFindingColors = useMemo(() => {
-    const colors = new Map<FdiToothNumber, ReturnType<typeof getAnatomicalFindingColors>>()
+    const colors = new Map<FdiToothNumber, { areas: ReturnType<typeof getAnatomicalFindingColors>; root: ReturnType<typeof getAnatomicalRootSurfaceColors> }>()
     for (const [id, toothFindings] of toothConditions) {
       const tooth = getToothByNumber(id)
-      if (tooth) colors.set(id, getAnatomicalFindingColors(tooth, toothFindings))
+      if (tooth) colors.set(id, {
+        areas: getAnatomicalFindingColors(tooth, toothFindings),
+        root: getAnatomicalRootSurfaceColors(toothFindings),
+      })
     }
     return colors
   }, [toothConditions])
 
   useEffect(() => {
     function getInteraction(tooth: FdiToothNumber): ToothInteraction {
-      if (selection.kind !== 'none' && selection.tooth === tooth) {
-        return selection.kind === 'tooth' ? 'selected' : 'normal'
-      }
+      const target = getSelectedTarget(selection, tooth)
+      if (target) return target.kind === 'tooth' ? 'selected' : 'normal'
       return hoveredTooth === tooth ? 'hovered' : 'normal'
     }
 
@@ -247,9 +256,11 @@ function DentalScene({
         const tooth = model.toothMeshes.get(mesh)
         const toothFindings = tooth ? toothConditions.get(tooth) ?? [] : []
         const condition = getToothLevelVisualCondition(toothFindings)
+        const structure = getStructuralAppearance(toothFindings)
         const isGingiva = isWithin(mesh, model.upperGingiva) || isWithin(mesh, model.lowerGingiva)
         const factor = isGingiva && gumXray ? 0.35
-          : condition === 'missing' ? (tooth && getInteraction(tooth) === 'selected' ? 0.42 : 0.18)
+          : structure === 'implant' ? 0.12
+          : structure === 'missing' ? (tooth && getInteraction(tooth) === 'selected' ? 0.42 : 0.18)
           : 1
         setMaterialBaseOpacity(
           material,
@@ -258,15 +269,19 @@ function DentalScene({
           source.depthWrite && factor === 1,
         )
         if (tooth) {
-          const areas = selection.kind !== 'none' && selection.tooth === tooth
-            ? selection.kind === 'surfaces' ? selection.surfaces
-              : selection.kind === 'region' ? [selection.region] : []
-            : []
-          tint?.update(areas, anatomicalFindingColors.get(tooth) ?? [])
+          if (phase7 && /_Enamel$/i.test(source.name)) {
+            setCrownMeshVisible(mesh, structure !== 'retained-root')
+          }
+          const target = getSelectedTarget(selection, tooth)
+          const areas = target?.kind === 'surfaces' ? target.surfaces
+            : target?.kind === 'region' ? [target.region] : []
+          const colors = anatomicalFindingColors.get(tooth)
+          tint?.update(areas, colors?.areas ?? [], colors?.root ?? [],
+            target?.kind === 'region' ? target.rootSurface : undefined)
           applyAuthoredToothAppearance(
             material,
             source,
-            condition ? getChartCondition(condition)?.color : undefined,
+            condition && structure !== 'implant' ? getChartCondition(condition)?.color : undefined,
             getInteraction(tooth),
           )
         }
@@ -320,6 +335,7 @@ function DentalScene({
     hiddenTeeth,
     hiddenGingiva,
     anatomicalFindingColors,
+    phase7,
   ])
 
   useEffect(
@@ -407,8 +423,9 @@ function DentalScene({
     if (!tooth || !hit) return
     event.stopPropagation()
     const surface = hit.surfaceHit && getChartSurfaceForHit(tooth, hit.surfaceHit)
-    if (surface) onSelectSurface(tooth, surface)
-    else onSelectTooth(tooth)
+    const additive = event.shiftKey || event.ctrlKey || event.metaKey
+    if (surface) onSelectSurface(tooth, surface, additive, hit.surfaceHit && getRootSurfaceForHit(tooth, hit.surfaceHit))
+    else onSelectTooth(tooth, additive)
   }
 
   return (
@@ -489,9 +506,17 @@ export function DentalArch3D({
   const infoToothFindings = findings.filter(
     (finding) => finding.tooth === infoTooth,
   )
+  const indicators = infoToothFindings.filter(isExistingFinding).flatMap((finding) => {
+    const rule = clinicalRules[finding.condition]
+    if (rule.scope === 'endodontic') return ['RCT recorded · schematic']
+    if (rule.scope === 'apical') return ['Apical finding · location approximate']
+    if (finding.condition === 'implant') return ['Implant position · no implant mesh']
+    if (finding.condition === 'mobility') return [`Mobility grade ${finding.mobilityGrade}`]
+    return []
+  })
   const statusLabels = [
     ...new Set(
-      infoToothFindings.map(
+      infoToothFindings.filter(isExistingFinding).map(
         (finding) =>
           getChartCondition(finding.condition)?.label ?? finding.condition,
       ),
@@ -531,6 +556,7 @@ export function DentalArch3D({
               ? statusLabels.join(' · ')
               : 'No chart findings'}
           </span>
+          {indicators.length > 0 && <span className="arch-clinical-indicators">{indicators.join(' · ')}</span>}
           {selectedToothId && delivery && delivery !== 'legacy' && (
             <button type="button" className="tooth-visibility-button" onClick={toggleToothVisibility}>
               {selectedHidden ? 'Show' : 'Hide'} tooth {selectedToothId}

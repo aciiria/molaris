@@ -55,7 +55,7 @@ test('caries and fillings colour only recorded surfaces and honour overlap and r
   ])
 })
 
-test('regional findings and pre-existing whole-tooth precedence stay independent', () => {
+test('regional findings and whole-crown precedence stay independent', () => {
   const tooth = getToothByNumber('11')
   const decay = { id: 'decay', tooth: '11', condition: 'caries', surfaces: ['I'], notes: '' }
   const root = { ...decay, id: 'root', condition: 'filling', surfaces: [], region: 'root' }
@@ -64,6 +64,8 @@ test('regional findings and pre-existing whole-tooth precedence stay independent
     undefined, undefined, undefined, undefined, '#edb166', '#edb166', '#eda4ba',
   ])
   const crown = { ...decay, id: 'crown', condition: 'crown', surfaces: [] }
-  assert.equal(getToothLevelVisualCondition([decay, crown]), 'crown')
-  assert.deepEqual(getAnatomicalFindingColors(tooth, [decay, crown]), Array(7).fill(undefined))
+  assert.equal(getToothLevelVisualCondition([decay, crown]), undefined)
+  assert.deepEqual(getAnatomicalFindingColors(tooth, [decay, crown]), [
+    '#8fc4e5', '#8fc4e5', '#8fc4e5', '#8fc4e5', '#8fc4e5', '#8fc4e5', undefined,
+  ])
 })

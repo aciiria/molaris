@@ -8,6 +8,7 @@ export type DentalSide = 'right' | 'left'
 export type ViewMode = 'clinician' | 'patient'
 export type DentalSurface = 'B' | 'L' | 'M' | 'D' | 'O' | 'I'
 export type DentalRegion = 'root' | 'cervical'
+export type RootSurface = 'M' | 'D' | 'B' | 'L'
 export type DentalArea = DentalSurface | DentalRegion
 export type DentalFindingSeverity = 'urgent' | 'moderate' | 'preventive'
 export type ChartConditionType =
@@ -21,6 +22,9 @@ export type ChartConditionType =
   | 'root-canal-treated'
   | 'impacted'
   | 'unerupted'
+  | 'apical-infection'
+  | 'non-carious-lesion'
+  | 'mobility'
 export type ChartTreatmentType =
   | 'monitor'
   | 'preventive'
@@ -38,12 +42,19 @@ export type FillingMaterial = 'amalgam' | 'composite' | 'gic'
 export type DecayDepth = 'enamel' | 'dentin' | 'pulp'
 export type WisdomToothImpaction = 'mesioangular' | 'horizontal' | 'other'
 
+export type FindingRecordKind = 'existing' | 'planned'
+export type MobilityGrade = 1 | 2 | 3
+
 export interface ChartFinding {
   id: string
   tooth: FdiToothNumber
   condition: ChartConditionType
   surfaces: readonly DentalSurface[]
   region?: DentalRegion
+  rootSurface?: RootSurface
+  recordKind?: FindingRecordKind
+  mobilityGrade?: MobilityGrade
+  supersededBy?: string
   material?: FillingMaterial
   treatment?: ChartTreatmentType
   status?: ChartStatusType

@@ -9,7 +9,6 @@ export interface ChartConditionDefinition {
   id: ChartConditionType
   label: string
   description: string
-  surfaceBased: boolean
   symbol: string
   color: string
 }
@@ -29,15 +28,20 @@ export const conditionTabs: readonly ChartConditionTab[] = [
         id: 'caries',
         label: 'Caries',
         description: 'Decay on selected surface',
-        surfaceBased: true,
         symbol: '!',
         color: '#edb166',
+      },
+      {
+        id: 'non-carious-lesion',
+        label: 'Non-carious lesion',
+        description: 'Selected crown surfaces or cervical region',
+        symbol: 'N',
+        color: '#c6a390',
       },
       {
         id: 'fracture',
         label: 'Fracture',
         description: 'Tooth fracture; select affected surfaces',
-        surfaceBased: true,
         symbol: 'F',
         color: '#d97474',
       },
@@ -51,7 +55,6 @@ export const conditionTabs: readonly ChartConditionTab[] = [
         id: 'filling',
         label: 'Filling',
         description: 'Amalgam, composite, or GIC restoration',
-        surfaceBased: true,
         symbol: 'F',
         color: '#eda4ba',
       },
@@ -59,7 +62,6 @@ export const conditionTabs: readonly ChartConditionTab[] = [
         id: 'crown',
         label: 'Crown',
         description: 'Full coverage crown',
-        surfaceBased: false,
         symbol: 'C',
         color: '#8fc4e5',
       },
@@ -67,9 +69,12 @@ export const conditionTabs: readonly ChartConditionTab[] = [
         id: 'root-canal-treated',
         label: 'Root canal treated',
         description: 'Tooth has received root canal treatment',
-        surfaceBased: false,
         symbol: 'RCT',
         color: '#76a99b',
+      },
+      {
+        id: 'apical-infection', label: 'Apical infection',
+        description: 'Apical finding without a modeled lesion', symbol: 'A', color: '#dd9386',
       },
     ],
   },
@@ -81,7 +86,6 @@ export const conditionTabs: readonly ChartConditionTab[] = [
         id: 'missing',
         label: 'Missing',
         description: 'Tooth is absent',
-        surfaceBased: false,
         symbol: '×',
         color: '#b8c2ce',
       },
@@ -89,7 +93,6 @@ export const conditionTabs: readonly ChartConditionTab[] = [
         id: 'implant',
         label: 'Implant',
         description: 'Implant-supported tooth',
-        surfaceBased: false,
         symbol: 'I',
         color: '#7fa9c5',
       },
@@ -97,7 +100,6 @@ export const conditionTabs: readonly ChartConditionTab[] = [
         id: 'retained-root',
         label: 'Retained root',
         description: 'Root remains present',
-        surfaceBased: false,
         symbol: 'R',
         color: '#c4a77b',
       },
@@ -108,10 +110,13 @@ export const conditionTabs: readonly ChartConditionTab[] = [
     label: 'Eruption & position',
     items: [
       {
+        id: 'mobility', label: 'Mobility',
+        description: 'Record one current grade per tooth', symbol: 'M', color: '#a295c1',
+      },
+      {
         id: 'impacted',
         label: 'Impacted',
         description: 'Tooth is prevented from erupting normally',
-        surfaceBased: false,
         symbol: 'IM',
         color: '#aa91c6',
       },
@@ -119,7 +124,6 @@ export const conditionTabs: readonly ChartConditionTab[] = [
         id: 'unerupted',
         label: 'Unerupted',
         description: 'Tooth has not erupted',
-        surfaceBased: false,
         symbol: 'U',
         color: '#91a5cf',
       },
@@ -128,28 +132,6 @@ export const conditionTabs: readonly ChartConditionTab[] = [
 ]
 
 export const conditionCatalog = conditionTabs.flatMap((tab) => tab.items)
-
-const quickChartConditionIds: readonly ChartConditionType[] = [
-  'missing',
-  'filling',
-  'crown',
-  'implant',
-  'retained-root',
-  'caries',
-]
-
-export const chartConditionOptions = quickChartConditionIds.map((id) => {
-  const definition = conditionCatalog.find((item) => item.id === id)
-
-  if (!definition) {
-    throw new Error(`Missing chart condition definition: ${id}`)
-  }
-
-  return {
-    ...definition,
-    scope: definition.surfaceBased ? ('surface' as const) : ('tooth' as const),
-  }
-})
 
 export const fillingMaterialOptions: {
   value: FillingMaterial

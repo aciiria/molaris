@@ -2,7 +2,7 @@ import type { ToothSelection } from '../data/toothSelection'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { ViewerErrorBoundary } from '../viewer/ViewerErrorBoundary'
 import type { PointerEvent } from 'react'
-import type { ChartFinding, DentalArea, DentalTooth } from '../types/dental'
+import type { ChartFinding, DentalArea, DentalTooth, RootSurface } from '../types/dental'
 
 const DentalArch3D = lazy(() =>
   import('./DentalArch3D').then((module) => ({
@@ -16,7 +16,7 @@ interface MouthPanelProps {
   findings: readonly ChartFinding[]
   selection: ToothSelection
   onSelectTooth: (tooth: DentalTooth) => void
-  onSelectSurface: (tooth: DentalTooth, surface: DentalArea) => void
+  onSelectSurface: (tooth: DentalTooth, surface: DentalArea, additive?: boolean, rootSurface?: RootSurface) => void
 }
 
 interface DrawingPoint {

@@ -3,8 +3,9 @@ import test from 'node:test'
 import { fdiTeeth, getToothByNumber } from '../src/data/fdiTeethData.ts'
 import { getChartSurfacePositions, getDentalSurfaceLabel, getSurfaceCode } from '../src/data/dentalSurfaces.ts'
 import { getToothDiagram } from '../src/components/toothDiagram.ts'
+import { getStructuralConflicts } from '../src/data/clinicalRules.ts'
 import { noSelection, selectTooth, toggleSurface } from '../src/data/toothSelection.ts'
-import { appendFinding, getConflictingTeeth, getVisualCondition, removeFinding } from '../src/data/findingRules.ts'
+import { appendFinding, getVisualCondition, removeFinding } from '../src/data/findingRules.ts'
 
 const expected = [
   ['upper', 'right', '18 17 16 15 14 13 12 11', 1, 1, 'B M L D'],
@@ -87,12 +88,12 @@ test('keep existing and planned metadata variants, overlapping findings and indi
   assert.equal(getVisualCondition(all, 'D'), undefined)
 })
 
-test('absence conflict is flagged without deleting findings or treating implant as contradictory', () => {
+test('absence conflict is flagged without deleting findings or treating a planned implant as contradictory', () => {
   const missing = { ...caries, id: '2', condition: 'missing', surfaces: [] }
   const implant = { ...missing, id: '3', condition: 'implant' }
   const findings = appendFinding([caries], missing)
-  assert.deepEqual([...getConflictingTeeth(findings)], ['16'])
+  assert.deepEqual([...getStructuralConflicts(findings).keys()], ['16'])
   assert.equal(findings.length, 2)
   assert.equal(getVisualCondition(findings, 'O'), 'missing')
-  assert.equal(getConflictingTeeth([missing, implant]).size, 0)
+  assert.equal(getStructuralConflicts([missing, { ...implant, recordKind: 'planned' }]).size, 0)
 })

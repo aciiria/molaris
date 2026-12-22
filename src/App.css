@@ -2060,6 +2060,20 @@ body {
   stroke-width: 1.35;
 }
 
+.chart-finding-marker {
+  fill: #23445d;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  font-size: 7px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.has-absent-crown .chart-surface-zone:not(.chart-region-zone) {
+  stroke-dasharray: 2 2;
+  fill-opacity: 0.35;
+}
+
 .chart-surface-zone.is-central:not(.is-focused):not(:hover):not(:focus-visible) {
   stroke-width: 1.6;
 }

@@ -1,16 +1,20 @@
 import { useState } from 'react'
+import { clinicalRules } from '../data/clinicalRules'
+import type { FindingInput } from '../data/clinicalRules'
+import { getSelectionTargets } from '../data/toothSelection'
+import type { ToothSelection } from '../data/toothSelection'
 import { dentalRegionLabels, getDentalSurfaceLabel } from '../data/dentalSurfaces'
 import {
   conditionCatalog,
   conditionTabs,
   fillingMaterialOptions,
-  getChartCondition,
   statusOptions,
   treatmentOptions,
 } from '../data/chartConditions'
 import type {
   ChartConditionType,
-  ChartFinding,
+  FindingRecordKind,
+  MobilityGrade,
   ChartStatusType,
   ChartTreatmentType,
   DentalRegion,
@@ -23,40 +27,50 @@ interface ConditionPickerProps {
   tooth: DentalTooth | undefined
   selectedSurfaces: readonly DentalSurface[]
   selectedRegion?: DentalRegion
-  onApply: (finding: Omit<ChartFinding, 'id' | 'tooth'>) => void
+  selection: ToothSelection
+  onPrepareRoot: (condition: ChartConditionType | undefined) => void
+  onApply: (finding: FindingInput) => string | undefined
 }
 
 export function ConditionPicker({
   tooth,
   selectedSurfaces,
   selectedRegion,
+  selection,
+  onPrepareRoot,
   onApply,
 }: ConditionPickerProps) {
   const [category, setCategory] = useState('all')
   const [material, setMaterial] = useState<FillingMaterial | ''>('')
   const [treatment, setTreatment] = useState<ChartTreatmentType | ''>('')
   const [status, setStatus] = useState<ChartStatusType>('planned')
+  const [recordKind, setRecordKind] = useState<FindingRecordKind>('existing')
+  const [mobilityPending, setMobilityPending] = useState(false)
+  const [feedback, setFeedback] = useState('')
 
   const options =
     category === 'all'
       ? conditionCatalog
       : conditionTabs.find((tab) => tab.id === category)?.items ?? []
 
-  const hasArea = !!selectedRegion || selectedSurfaces.length > 0
-
-  const applyCondition = (condition: ChartConditionType) => {
-    const option = getChartCondition(condition)
-    if (!tooth || !option || (option.surfaceBased && !hasArea)) return
-
-    onApply({
+  const targetCount = getSelectionTargets(selection).length
+  const applyCondition = (condition: ChartConditionType, mobilityGrade?: MobilityGrade) => {
+    if (clinicalRules[condition].grade && !mobilityGrade) {
+      setMobilityPending(true)
+      setFeedback('')
+      return
+    }
+    const error = onApply({
       condition,
-      surfaces: !selectedRegion && option.surfaceBased ? [...selectedSurfaces] : [],
-      ...(selectedRegion ? { region: selectedRegion } : {}),
       ...(condition === 'filling' && material ? { material } : {}),
       ...(treatment ? { treatment } : {}),
-      status,
-      notes: '',
+      ...(mobilityGrade ? { mobilityGrade } : {}),
+      recordKind,
+      ...(recordKind === 'planned' || treatment ? { status } : {}),
     })
+    setFeedback(error ?? '')
+    setMobilityPending(false)
+    onPrepareRoot(undefined)
   }
 
   return (
@@ -77,7 +91,7 @@ export function ConditionPicker({
           </select>
         </label>
         <span className="condition-selection-summary">
-          {!tooth ? 'Select a tooth to chart a condition' : selectedRegion ? `Tooth ${tooth.number} · ${dentalRegionLabels[selectedRegion]}` : selectedSurfaces.length > 0
+          {targetCount > 1 ? `${targetCount} teeth selected` : !tooth ? 'Select a tooth to chart a condition' : selectedRegion ? `Tooth ${tooth.number} · ${dentalRegionLabels[selectedRegion]}` : selectedSurfaces.length > 0
             ? `Tooth ${tooth.number} · ${selectedSurfaces.map((surface) => `${getDentalSurfaceLabel(tooth, surface)} (${surface})`).join(', ')}`
             : `Tooth ${tooth.number} · Select one or more surfaces for surface findings`}
         </span>
@@ -89,12 +103,14 @@ export function ConditionPicker({
             type="button"
             key={item.id}
             className="picker-condition-option"
-            disabled={!tooth || (item.surfaceBased && !hasArea)}
-            title={
-              !tooth ? 'Select a tooth first' : item.surfaceBased && !hasArea
-                ? 'Select one or more tooth surfaces first'
-                : `Chart ${item.label} on tooth ${tooth.number}`
-            }
+            disabled={!tooth}
+            title={tooth ? `Chart ${item.label} on tooth ${tooth.number}` : 'Select a tooth first'}
+            onFocus={(event) => {
+              if (event.currentTarget.matches(':focus-visible')) {
+                onPrepareRoot(clinicalRules[item.id].rootIndicator ? item.id : undefined)
+              }
+            }}
+            onBlur={() => onPrepareRoot(undefined)}
             onClick={() => applyCondition(item.id)}
           >
             <span
@@ -109,7 +125,26 @@ export function ConditionPicker({
         ))}
       </div>
 
+      {feedback && <p className="odontogram-hint" role="status">{feedback}</p>}
+      {mobilityPending && tooth && (
+        <div className="chart-region-actions" role="group" aria-label="Mobility grade">
+          <span>Mobility grade</span>
+          {([1, 2, 3] as const).map((grade) => (
+            <button key={grade} type="button" aria-label={`Record mobility grade ${grade}`}
+              onClick={() => applyCondition('mobility', grade)}>{grade}</button>
+          ))}
+          <button type="button" onClick={() => setMobilityPending(false)}>Cancel</button>
+        </div>
+      )}
       <div className="condition-metadata-controls">
+        <label className="condition-field">
+          <span>Record as</span>
+          <select value={recordKind} onChange={(event) =>
+            setRecordKind(event.currentTarget.value === 'planned' ? 'planned' : 'existing')}>
+            <option value="existing">Existing finding</option>
+            <option value="planned">Planned treatment</option>
+          </select>
+        </label>
         {options.some((item) => item.id === 'filling') && (
           <label className="condition-field">
             <span>Filling material <small>Optional</small></span>
@@ -151,8 +186,9 @@ export function ConditionPicker({
           </select>
         </label>
         <label className="condition-field">
-          <span>Status</span>
+          <span>Treatment status</span>
           <select
+            disabled={recordKind === 'existing' && !treatment}
             value={status}
             onChange={(event) => {
               const option = statusOptions.find(

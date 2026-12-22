@@ -6,14 +6,18 @@ import type {
 } from 'react'
 import { AddedFindings } from './components/AddedFindings'
 import { MolarisLogo } from './components/MolarisLogo'
+import { planFindingTargets } from './data/clinicalRules'
+import type { FindingInput } from './data/clinicalRules'
+import { updateChartSelection } from './data/toothSelection'
 import { MouthPanel } from './components/MouthPanel'
 import { Odontogram } from './components/Odontogram'
 import { appendFinding, removeFinding } from './data/findingRules'
-import { noSelection, selectTooth, toggleSurface } from './data/toothSelection'
+import { noSelection, selectTooth } from './data/toothSelection'
 import type { ToothSelection } from './data/toothSelection'
 import type {
   ChartFinding,
   DentalArea,
+  RootSurface,
   DentalTooth,
 } from './types/dental'
 import './App.css'
@@ -33,7 +37,6 @@ function App() {
   const [activeSection, setActiveSection] =
     useState<WorkspaceSection>('dental-arch-section')
   const [selection, setSelection] = useState<ToothSelection>(() => selectTooth('16'))
-  const selectedToothId = selection.kind === 'none' ? undefined : selection.tooth
   const [findings, setFindings] = useState<ChartFinding[]>([])
   const [jawOpening, setJawOpening] = useState(0)
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH)
@@ -169,12 +172,12 @@ function App() {
     }
   }
 
-  const handleSelectTooth = (tooth: DentalTooth) => {
-    setSelection(selectTooth(tooth.number))
+  const handleSelectTooth = (tooth: DentalTooth, additive = false) => {
+    setSelection((current) => updateChartSelection(current, tooth, undefined, additive))
   }
 
-  const handleSelectSurface = (tooth: DentalTooth, surface: DentalArea) => {
-    setSelection((current) => toggleSurface(current, tooth, surface))
+  const handleSelectSurface = (tooth: DentalTooth, surface: DentalArea, additive = false, rootSurface?: RootSurface) => {
+    setSelection((current) => updateChartSelection(current, tooth, surface, additive, rootSurface))
   }
 
   const handleClearTooth = (tooth: DentalTooth) => {
@@ -184,12 +187,14 @@ function App() {
     handleSelectTooth(tooth)
   }
 
-  const handleChartFinding = (
-    finding: Omit<ChartFinding, 'id' | 'tooth'>,
-  ) => {
-    if (!selectedToothId) return
-    const id = 'finding-' + ++nextFindingId.current
-    setFindings((current) => appendFinding(current, { ...finding, id, tooth: selectedToothId }))
+  const handleChartFinding = (finding: FindingInput) => {
+    const result = planFindingTargets(selection, finding)
+    if (!result.targets) return result.error
+    const additions = result.targets.map((target) => ({
+      ...finding, ...target, notes: '', id: 'finding-' + ++nextFindingId.current,
+    }))
+    setFindings((current) => additions.reduce(appendFinding, current))
+    setSelection(noSelection)
   }
 
   const handleRemoveFinding = (findingId: string) => {

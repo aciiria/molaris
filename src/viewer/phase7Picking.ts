@@ -29,3 +29,9 @@ export function getChartSurfaceForHit(tooth: DentalTooth, hit: SurfaceHit) {
   const label = hit.region[0].toUpperCase() + hit.region.slice(1)
   return getSurfaceCode(tooth, label)
 }
+
+export function getRootSurfaceForHit(tooth: DentalTooth, hit: SurfaceHit) {
+  if (hit.region !== 'root') return undefined
+  const code = getSurfaceCode(tooth, hit.side[0].toUpperCase() + hit.side.slice(1))
+  return code === 'M' || code === 'D' || code === 'B' || code === 'L' ? code : undefined
+}

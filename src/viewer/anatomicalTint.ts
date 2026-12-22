@@ -2,7 +2,7 @@ import { Color, Matrix4, MeshStandardMaterial, Vector2, Vector3, Vector4 } from 
 import type { Material, Mesh, Object3D } from 'three'
 import { getChartCondition } from '../data/chartConditions.ts'
 import { getLocalizedVisualCondition } from '../data/findingRules.ts'
-import type { ChartFinding, DentalArea, DentalTooth } from '../types/dental.ts'
+import type { ChartFinding, DentalArea, DentalTooth, RootSurface } from '../types/dental.ts'
 import { frameFor } from './molaris-v7/molaris.mjs'
 
 const areaIndices: Record<DentalArea, number> = {
@@ -20,10 +20,17 @@ export function getAnatomicalFindingColors(tooth: DentalTooth, findings: readonl
   if (findings.length === 0) return colors
   const areas: readonly DentalArea[] = [...tooth.surfaces, 'cervical', 'root']
   for (const area of areas) {
-    const condition = getLocalizedVisualCondition(findings, area)
+    const condition = getLocalizedVisualCondition(area === 'root' ? findings.filter((finding) => !finding.rootSurface) : findings, area)
     if (condition) colors[areaIndices[area]] = getChartCondition(condition)?.color
   }
   return colors
+}
+
+export function getAnatomicalRootSurfaceColors(findings: readonly ChartFinding[]) {
+  return (['M', 'D', 'B', 'L'] as const).map((side) => {
+    const condition = getLocalizedVisualCondition(findings.filter((finding) => finding.rootSurface === side), 'root')
+    return condition ? getChartCondition(condition)?.color : undefined
+  })
 }
 
 // Fragment positions are in the same tooth-node local space as resolveHit.
@@ -65,6 +72,8 @@ export function attachAnatomicalTint(mesh: Mesh, material: Material, root: Objec
     uMolarisIncisal: { value: frame.edge === 'incisal' },
     uMolarisActive: { value: false },
     uMolarisSelection: { value: getAnatomicalTintMask([]) },
+    uMolarisRootSurface: { value: -1 },
+    uMolarisRootSurfaceColors: { value: Array.from({ length: 4 }, () => new Vector4()) },
     uMolarisFindingColors: { value: Array.from({ length: 7 }, () => new Vector4()) },
     uMolarisTint: { value: new Color('#38BDF8').multiplyScalar(0.45) },
   }
@@ -92,7 +101,8 @@ export function attachAnatomicalTint(mesh: Mesh, material: Material, root: Objec
         uniform float uMolarisCej[MOLARIS_CEJ_SIZE], uMolarisHeight, uMolarisSelection[7];
         uniform bool uMolarisRoot, uMolarisIncisal, uMolarisActive;
         uniform vec3 uMolarisTint;
-        uniform vec4 uMolarisFindingColors[7];
+        uniform vec4 uMolarisFindingColors[7], uMolarisRootSurfaceColors[4];
+        uniform int uMolarisRootSurface;
       `)
       .replace('#include <emissivemap_fragment>', `
         #include <emissivemap_fragment>
@@ -100,25 +110,35 @@ export function attachAnatomicalTint(mesh: Mesh, material: Material, root: Objec
           ${regionShader}
           vec4 finding = uMolarisFindingColors[region];
           diffuseColor.rgb = mix(diffuseColor.rgb, finding.rgb, finding.a);
-          totalEmissiveRadiance += uMolarisTint * uMolarisSelection[region];
+          if (region == 6) {
+            vec4 rootFinding = uMolarisRootSurfaceColors[side];
+            diffuseColor.rgb = mix(diffuseColor.rgb, rootFinding.rgb, rootFinding.a);
+          }
+          float selection = region == 6 && uMolarisRootSurface >= 0
+            ? (side == uMolarisRootSurface ? 1.0 : 0.0) : uMolarisSelection[region];
+          totalEmissiveRadiance += uMolarisTint * selection;
         }
       `)
   }
 
   return {
-    update(areas: readonly DentalArea[], findingColors: readonly (string | undefined)[]) {
-      uniforms.uMolarisActive.value = areas.length > 0 || findingColors.some(Boolean)
+    update(areas: readonly DentalArea[], findingColors: readonly (string | undefined)[],
+      rootColors: readonly (string | undefined)[], selectedRootSurface?: RootSurface) {
+      uniforms.uMolarisActive.value = areas.length > 0 || findingColors.some(Boolean) || rootColors.some(Boolean)
       uniforms.uMolarisSelection.value.set(getAnatomicalTintMask(areas))
+      uniforms.uMolarisRootSurface.value = selectedRootSurface ? areaIndices[selectedRootSurface] : -1
       const color = new Color()
-      uniforms.uMolarisFindingColors.value.forEach((uniform, index) => {
-        const hex = findingColors[index]
+      const applyColor = (colors: readonly (string | undefined)[]) => (uniform: Vector4, index: number) => {
+        const hex = colors[index]
         if (!hex) {
           uniform.set(0, 0, 0, 0)
           return
         }
         color.set(hex)
         uniform.set(color.r, color.g, color.b, 0.7)
-      })
+      }
+      uniforms.uMolarisFindingColors.value.forEach(applyColor(findingColors))
+      uniforms.uMolarisRootSurfaceColors.value.forEach(applyColor(rootColors))
     },
   }
 }
