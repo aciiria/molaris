@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { getToothByNumber } from '../src/data/fdiTeethData.ts'
-import { appendFinding, getVisualCondition } from '../src/data/findingRules.ts'
+import { appendFinding, getToothLevelVisualCondition, getVisualCondition, removeFinding } from '../src/data/findingRules.ts'
 import { selectTooth, toggleSurface } from '../src/data/toothSelection.ts'
-import { getAnatomicalTintMask } from '../src/viewer/anatomicalTint.ts'
+import { getAnatomicalFindingColors, getAnatomicalTintMask } from '../src/viewer/anatomicalTint.ts'
 
 for (const id of ['11', '26', '31', '46']) {
   test('independent crown, root, cervical and whole-tooth selection on '+id, () => {
@@ -39,4 +39,31 @@ test('regional findings retain metadata, deduplicate independently, and never pa
   findings = appendFinding(findings, { ...root, id: 'c', region: undefined, surfaces: ['M'] })
   assert.equal(getVisualCondition(findings, 'M'), 'filling')
   assert.equal(getVisualCondition(findings, 'D'), undefined)
+})
+
+test('caries and fillings colour only recorded surfaces and honour overlap and removal', () => {
+  const tooth = getToothByNumber('46')
+  const decay = { id: 'decay', tooth: '46', condition: 'caries', surfaces: ['B', 'M'], notes: '' }
+  const filling = { id: 'filling', tooth: '46', condition: 'filling', surfaces: ['B', 'O'], notes: '' }
+  const findings = [decay, filling]
+  assert.equal(getToothLevelVisualCondition(findings), undefined)
+  assert.deepEqual(getAnatomicalFindingColors(tooth, findings), [
+    '#edb166', undefined, '#eda4ba', undefined, '#eda4ba', undefined, undefined,
+  ])
+  assert.deepEqual(getAnatomicalFindingColors(tooth, removeFinding(findings, 'filling')), [
+    '#edb166', undefined, '#edb166', undefined, undefined, undefined, undefined,
+  ])
+})
+
+test('regional findings and pre-existing whole-tooth precedence stay independent', () => {
+  const tooth = getToothByNumber('11')
+  const decay = { id: 'decay', tooth: '11', condition: 'caries', surfaces: ['I'], notes: '' }
+  const root = { ...decay, id: 'root', condition: 'filling', surfaces: [], region: 'root' }
+  const cervical = { ...decay, id: 'cervical', surfaces: [], region: 'cervical' }
+  assert.deepEqual(getAnatomicalFindingColors(tooth, [decay, root, cervical]), [
+    undefined, undefined, undefined, undefined, '#edb166', '#edb166', '#eda4ba',
+  ])
+  const crown = { ...decay, id: 'crown', condition: 'crown', surfaces: [] }
+  assert.equal(getToothLevelVisualCondition([decay, crown]), 'crown')
+  assert.deepEqual(getAnatomicalFindingColors(tooth, [decay, crown]), Array(7).fill(undefined))
 })

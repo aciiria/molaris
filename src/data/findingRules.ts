@@ -15,6 +15,21 @@ export function getVisualCondition(findings: readonly ChartFinding[], area?: Den
   ))
 }
 
+function isLocalizedCrownCondition(condition: ChartConditionType | undefined) {
+  return condition === 'caries' || condition === 'filling'
+}
+
+export function getToothLevelVisualCondition(findings: readonly ChartFinding[]) {
+  return getVisualCondition(findings.filter(({ condition }) => !isLocalizedCrownCondition(condition)))
+}
+
+export function getLocalizedVisualCondition(findings: readonly ChartFinding[], area: DentalArea) {
+  const condition = getVisualCondition(findings, area)
+  return area === 'root' || area === 'cervical' || isLocalizedCrownCondition(condition)
+    ? condition
+    : undefined
+}
+
 export function appendFinding(findings: ChartFinding[], candidate: ChartFinding): ChartFinding[] {
   const surfaces = [...new Set(candidate.surfaces)].sort()
   const duplicate = findings.some((finding) =>

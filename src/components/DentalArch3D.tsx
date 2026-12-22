@@ -9,12 +9,12 @@ import {
   conditionCatalog,
   getChartCondition,
 } from '../data/chartConditions'
-import { getVisualCondition } from '../data/findingRules'
+import { getToothLevelVisualCondition } from '../data/findingRules'
 import { activeDentalModel, dentalCamera } from '../viewer/dentalModelConfig'
 import { DentalAssetLoader } from '../viewer/dentalAssetLoader'
 import { getChartSurfaceForHit, isVisible, pickPhase7Surface } from '../viewer/phase7Picking'
 import { isWithin, prepareDentalModel, setDentalVisibility } from '../viewer/prepareDentalModel'
-import { attachAnatomicalTint } from '../viewer/anatomicalTint'
+import { attachAnatomicalTint, getAnatomicalFindingColors } from '../viewer/anatomicalTint'
 import { applyAuthoredToothAppearance, cloneAuthoredMaterials } from '../viewer/authoredMaterials'
 import { getToothByNumber } from '../data/fdiTeethData'
 import type {
@@ -224,6 +224,15 @@ function DentalScene({
     return conditions
   }, [findings])
 
+  const anatomicalFindingColors = useMemo(() => {
+    const colors = new Map<FdiToothNumber, ReturnType<typeof getAnatomicalFindingColors>>()
+    for (const [id, toothFindings] of toothConditions) {
+      const tooth = getToothByNumber(id)
+      if (tooth) colors.set(id, getAnatomicalFindingColors(tooth, toothFindings))
+    }
+    return colors
+  }, [toothConditions])
+
   useEffect(() => {
     function getInteraction(tooth: FdiToothNumber): ToothInteraction {
       if (selection.kind !== 'none' && selection.tooth === tooth) {
@@ -237,7 +246,7 @@ function DentalScene({
       for (const { mesh, material, source, tint } of model.authored) {
         const tooth = model.toothMeshes.get(mesh)
         const toothFindings = tooth ? toothConditions.get(tooth) ?? [] : []
-        const condition = getVisualCondition(toothFindings)
+        const condition = getToothLevelVisualCondition(toothFindings)
         const isGingiva = isWithin(mesh, model.upperGingiva) || isWithin(mesh, model.lowerGingiva)
         const factor = isGingiva && gumXray ? 0.35
           : condition === 'missing' ? (tooth && getInteraction(tooth) === 'selected' ? 0.42 : 0.18)
@@ -253,13 +262,7 @@ function DentalScene({
             ? selection.kind === 'surfaces' ? selection.surfaces
               : selection.kind === 'region' ? [selection.region] : []
             : []
-          const cervical = getVisualCondition(toothFindings, 'cervical')
-          const root = getVisualCondition(toothFindings, 'root')
-          tint?.update(
-            areas,
-            cervical ? getChartCondition(cervical)?.color : undefined,
-            root ? getChartCondition(root)?.color : undefined,
-          )
+          tint?.update(areas, anatomicalFindingColors.get(tooth) ?? [])
           applyAuthoredToothAppearance(
             material,
             source,
@@ -289,7 +292,7 @@ function DentalScene({
 
         const toothNumber = model.toothMeshes.get(object)
         if (toothNumber) {
-          const condition = getVisualCondition(
+          const condition = getToothLevelVisualCondition(
             toothConditions.get(toothNumber) ?? [],
           )
           const interaction = getInteraction(toothNumber)
@@ -316,6 +319,7 @@ function DentalScene({
     config.format,
     hiddenTeeth,
     hiddenGingiva,
+    anatomicalFindingColors,
   ])
 
   useEffect(
