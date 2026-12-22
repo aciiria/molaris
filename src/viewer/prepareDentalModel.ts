@@ -1,6 +1,7 @@
 import { Group, Mesh } from 'three'
 import type { Object3D } from 'three'
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { bindMolaris, frameFor } from './molaris-v7/molaris.mjs'
 import { fdiTeeth, getToothByNumber } from '../data/fdiTeethData.ts'
 import type { DentalArch, DentalTooth, FdiToothNumber } from '../types/dental.ts'
 import type { DentalModelConfig } from './dentalModelConfig.ts'
@@ -58,6 +59,9 @@ export function prepareDentalModel(gltf: GLTF, config: DentalModelConfig) {
 
   const direct = format === 'direct-fdi'
   const scene = gltf.scene.clone(true)
+  const phase7 = config.contract === 'molaris-v7'
+  if (phase7 && !direct) throw new Error('The Molaris v7 contract requires direct FDI.')
+  const binding = phase7 ? bindMolaris(scene) : undefined
   const names = new Map<Object3D, string>()
   const sourceNodes: Object3D[] = []
   gltf.scene.traverse((node) => sourceNodes.push(node))
@@ -79,13 +83,13 @@ export function prepareDentalModel(gltf: GLTF, config: DentalModelConfig) {
     return matches[0][0]
   }
 
-  const upperBase = requiredNode(direct ? 'UpperArch' : 'Maxilla', !direct)
-  const lowerBase = requiredNode(direct ? 'LowerArch' : 'Mandible', !direct)
+  const upperBase = requiredNode(phase7 ? 'Upper' : direct ? 'UpperArch' : 'Maxilla', !direct)
+  const lowerBase = requiredNode(phase7 ? 'Lower' : direct ? 'LowerArch' : 'Mandible', !direct)
   if (isWithin(upperBase, lowerBase) || isWithin(lowerBase, upperBase)) {
     throw new Error('Upper and lower arches must be separate.')
   }
-  const upperGingiva = direct ? requiredNode('Gingiva_Upper', true) : upperBase
-  const lowerGingiva = direct ? requiredNode('Gingiva_Lower', true) : lowerBase
+  const upperGingiva = direct ? requiredNode(phase7 ? 'Upper_Gingiva' : 'Gingiva_Upper', true) : upperBase
+  const lowerGingiva = direct ? requiredNode(phase7 ? 'Lower_Gingiva' : 'Gingiva_Lower', true) : lowerBase
   if (!isWithin(upperGingiva, upperBase) || !isWithin(lowerGingiva, lowerBase)) {
     throw new Error('Each gingiva must belong to its matching arch.')
   }
@@ -106,7 +110,16 @@ export function prepareDentalModel(gltf: GLTF, config: DentalModelConfig) {
       throw new Error(`Invalid, duplicate or empty tooth root "${name}".`)
     }
     if (direct) {
-      validateMetadata(node, name, tooth)
+      if (binding) {
+        const data = node.userData
+        if (binding.teeth.get(`Tooth_${tooth.number}`) !== node ||
+          data.fdiNumber !== Number(tooth.number) || data.universalNumber !== tooth.universalNumber ||
+          data.arch !== tooth.arch || data.quadrant !== tooth.quadrant || frameFor(node).patientSide !== tooth.side) {
+          throw new Error(`Molaris v7 metadata disagrees with the catalogue for ${name}.`)
+        }
+      } else {
+        validateMetadata(node, name, tooth)
+      }
       const arch = tooth.arch === 'upper' ? upperBase : lowerBase
       const gingiva = tooth.arch === 'upper' ? upperGingiva : lowerGingiva
       if (node === arch || !isWithin(node, arch) || isWithin(node, gingiva) || isWithin(gingiva, node)) {
@@ -147,4 +160,14 @@ export function prepareDentalModel(gltf: GLTF, config: DentalModelConfig) {
   }
 
   return { upperArch, lowerJawPivot, upperGingiva, lowerGingiva, toothRoots, toothMeshes }
+}
+
+export function setDentalVisibility(
+  model: Pick<ReturnType<typeof prepareDentalModel>, 'toothRoots' | 'upperGingiva' | 'lowerGingiva'>,
+  hiddenTeeth: ReadonlySet<FdiToothNumber>,
+  hiddenGingiva: ReadonlySet<DentalArch>,
+) {
+  model.toothRoots.forEach((root, id) => { root.visible = !hiddenTeeth.has(id) })
+  model.upperGingiva.visible = !hiddenGingiva.has('upper')
+  model.lowerGingiva.visible = !hiddenGingiva.has('lower')
 }

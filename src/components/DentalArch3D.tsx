@@ -4,20 +4,22 @@ import { Canvas, useFrame, useLoader } from '@react-three/fiber'
 import type { ThreeEvent } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {
   conditionCatalog,
   getChartCondition,
 } from '../data/chartConditions'
 import { getVisualCondition } from '../data/findingRules'
-import { activeDentalModel } from '../viewer/dentalModelConfig'
-import { isWithin, prepareDentalModel } from '../viewer/prepareDentalModel'
+import { activeDentalModel, dentalCamera } from '../viewer/dentalModelConfig'
+import { DentalAssetLoader } from '../viewer/dentalAssetLoader'
+import { getChartSurfaceForHit, isVisible, pickPhase7Surface } from '../viewer/phase7Picking'
+import { isWithin, prepareDentalModel, setDentalVisibility } from '../viewer/prepareDentalModel'
 import { applyAuthoredToothAppearance, cloneAuthoredMaterials } from '../viewer/authoredMaterials'
 import { getToothByNumber } from '../data/fdiTeethData'
 import type {
   ChartConditionType,
   ChartFinding,
   DentalArch,
+  DentalSurface,
   DentalTooth,
   FdiToothNumber,
 } from '../types/dental'
@@ -28,6 +30,7 @@ interface DentalArch3DProps {
   findings: readonly ChartFinding[]
   selectedToothId: FdiToothNumber | undefined
   onSelectTooth: (tooth: DentalTooth) => void
+  onSelectSurface: (tooth: DentalTooth, surface: DentalSurface) => void
 }
 
 type ToothInteraction = 'normal' | 'hovered' | 'selected'
@@ -144,9 +147,12 @@ function createToothMaterials() {
 interface DentalSceneProps
   extends Pick<
     DentalArch3DProps,
-    'jawOpening' | 'findings' | 'selectedToothId' | 'onSelectTooth'
+    'jawOpening' | 'findings' | 'selectedToothId' | 'onSelectTooth' | 'onSelectSurface'
   > {
   gumXray: boolean
+  hiddenTeeth: ReadonlySet<FdiToothNumber>
+  hiddenGingiva: ReadonlySet<DentalArch>
+  onDelivery: (delivery: 'meshopt' | 'standard' | 'legacy') => void
   hoveredTooth: FdiToothNumber | null
   onHoverTooth: (tooth: FdiToothNumber | null) => void
 }
@@ -154,24 +160,30 @@ interface DentalSceneProps
 function DentalScene({
   jawOpening,
   gumXray,
+  hiddenTeeth,
+  hiddenGingiva,
+  onDelivery,
   findings,
   selectedToothId,
   hoveredTooth,
   onHoverTooth,
   onSelectTooth,
+  onSelectSurface,
 }: DentalSceneProps) {
-  const gltf = useLoader(GLTFLoader, activeDentalModel.url)
+  const { gltf, config, delivery } = useLoader(DentalAssetLoader, activeDentalModel.url)
+  const phase7 = config.contract === 'molaris-v7'
+  useEffect(() => onDelivery(delivery), [delivery, onDelivery])
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
   const upperArchRef = useRef<THREE.Group>(null)
   const lowerArchRef = useRef<THREE.Group>(null)
   const archOpacity = useRef({ upper: 1, lower: 1 })
   const model = useMemo(() => {
-    const prepared = prepareDentalModel(gltf, activeDentalModel)
-    const authored = activeDentalModel.format === 'direct-fdi'
+    const prepared = prepareDentalModel(gltf, config)
+    const authored = config.format === 'direct-fdi'
       ? [prepared.upperArch, prepared.lowerJawPivot].flatMap(cloneAuthoredMaterials)
       : []
     return { ...prepared, authored }
-  }, [gltf])
+  }, [gltf, config])
 
   const toothMaterials = useMemo(() => createToothMaterials(), [])
   const gumMaterial = useMemo(
@@ -208,7 +220,8 @@ function DentalScene({
       return hoveredTooth === tooth ? 'hovered' : 'normal'
     }
 
-    if (activeDentalModel.format === 'direct-fdi') {
+    if (config.format === 'direct-fdi') {
+      setDentalVisibility(model, hiddenTeeth, hiddenGingiva)
       for (const { mesh, material, source } of model.authored) {
         const tooth = model.toothMeshes.get(mesh)
         const condition = tooth && getVisualCondition(toothConditions.get(tooth) ?? [])
@@ -276,6 +289,9 @@ function DentalScene({
     toothConditions,
     toothMaterials,
     hoveredTooth,
+    config.format,
+    hiddenTeeth,
+    hiddenGingiva,
   ])
 
   useEffect(
@@ -341,25 +357,30 @@ function DentalScene({
     }
   })
 
-  const handlePointerOver = (event: ThreeEvent<PointerEvent>) => {
-    const toothNumber = model.toothMeshes.get(event.object)
-    if (!toothNumber) return
-    event.stopPropagation()
-    onHoverTooth(toothNumber)
+  function getHit(event: ThreeEvent<PointerEvent | MouseEvent>) {
+    if (phase7) {
+      const surfaceHit = pickPhase7Surface(event.intersections)
+      return surfaceHit ? { id: String(surfaceHit.fdi), surfaceHit } : undefined
+    }
+    const mesh = event.intersections.find(({ object }) =>
+      isVisible(object) && model.toothMeshes.has(object),
+    )?.object
+    const id = mesh && model.toothMeshes.get(mesh)
+    return id ? { id, surfaceHit: undefined } : undefined
   }
 
-  const handlePointerOut = (event: ThreeEvent<PointerEvent>) => {
-    if (!model.toothMeshes.get(event.object)) return
-    event.stopPropagation()
-    onHoverTooth(null)
+  const handlePointerMove = (event: ThreeEvent<PointerEvent>) => {
+    onHoverTooth(getToothByNumber(getHit(event)?.id ?? '')?.number ?? null)
   }
 
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
-    const toothNumber = model.toothMeshes.get(event.object)
-    const tooth = toothNumber ? getToothByNumber(toothNumber) : undefined
-    if (!tooth) return
+    const hit = getHit(event)
+    const tooth = hit && getToothByNumber(hit.id)
+    if (!tooth || !hit) return
     event.stopPropagation()
-    onSelectTooth(tooth)
+    const surface = hit.surfaceHit && getChartSurfaceForHit(tooth, hit.surfaceHit)
+    if (surface) onSelectSurface(tooth, surface)
+    else onSelectTooth(tooth)
   }
 
   return (
@@ -380,26 +401,18 @@ function DentalScene({
         intensity={0.55}
         color="#DCE8F1"
       />
-      <group
-        ref={upperArchRef}
-        onClick={handleClick}
-        onPointerOver={handlePointerOver}
-        onPointerOut={handlePointerOut}
-      >
-        <primitive object={model.upperArch} />
-      </group>
-      <group
-        ref={lowerArchRef}
-        onClick={handleClick}
-        onPointerOver={handlePointerOver}
-        onPointerOut={handlePointerOut}
-      >
-        <primitive object={model.lowerJawPivot} />
+      <group onClick={handleClick} onPointerMove={handlePointerMove} onPointerOut={() => onHoverTooth(null)}>
+        <group ref={upperArchRef}>
+          <primitive object={model.upperArch} />
+        </group>
+        <group ref={lowerArchRef}>
+          <primitive object={model.lowerJawPivot} />
+        </group>
       </group>
       <OrbitControls
         ref={controls}
         makeDefault
-        target={[0, 0.15, 0]}
+        target={dentalCamera.target}
         enablePan
         enableDamping
         dampingFactor={0.08}
@@ -418,10 +431,32 @@ export function DentalArch3D({
   findings,
   selectedToothId,
   onSelectTooth,
-}: DentalArch3DProps) {
+  onSelectSurface,}: DentalArch3DProps) {
   const [hoveredTooth, setHoveredTooth] = useState<FdiToothNumber | null>(null)
   const [gumXray, setGumXray] = useState(false)
+  const [delivery, setDelivery] = useState<'meshopt' | 'standard' | 'legacy'>()
+  const [hiddenTeeth, setHiddenTeeth] = useState<ReadonlySet<FdiToothNumber>>(() => new Set())
+  const [hiddenGingiva, setHiddenGingiva] = useState<ReadonlySet<DentalArch>>(() => new Set())
   const infoTooth = hoveredTooth ?? selectedToothId
+  const selectedHidden = selectedToothId !== undefined && hiddenTeeth.has(selectedToothId)
+
+  function toggleToothVisibility() {
+    if (!selectedToothId) return
+    setHoveredTooth(null)
+    setHiddenTeeth((current) => {
+      const next = new Set(current)
+      if (!next.delete(selectedToothId)) next.add(selectedToothId)
+      return next
+    })
+  }
+
+  function toggleGingivaVisibility(arch: DentalArch) {
+    setHiddenGingiva((current) => {
+      const next = new Set(current)
+      if (!next.delete(arch)) next.add(arch)
+      return next
+    })
+  }
   const infoToothFindings = findings.filter(
     (finding) => finding.tooth === infoTooth,
   )
@@ -451,7 +486,7 @@ export function DentalArch3D({
         <span className="chart-count"><span /> Upper and lower scans</span>
       </div>
 
-      <div className="dental-3d-stage">
+      <div className="dental-3d-stage" data-model-delivery={delivery}>
         <div className="arch-view-label arch-view-upper">
           <span>UPPER</span>
           <strong>Maxilla</strong>
@@ -467,21 +502,30 @@ export function DentalArch3D({
               ? statusLabels.join(' · ')
               : 'No chart findings'}
           </span>
+          {selectedToothId && delivery && delivery !== 'legacy' && (
+            <button type="button" className="tooth-visibility-button" onClick={toggleToothVisibility}>
+              {selectedHidden ? 'Show' : 'Hide'} tooth {selectedToothId}
+            </button>
+          )}
         </div>
         <Canvas
           shadows
-          camera={{ position: [0, 0.3, -2.5], fov: 35 }}
+          camera={{ position: dentalCamera.position, fov: dentalCamera.fov }}
           dpr={[1, 1.5]}
           gl={{ antialias: true, alpha: true }}
         >
           <DentalScene
             jawOpening={jawOpening}
             gumXray={gumXray}
+            hiddenTeeth={hiddenTeeth}
+            hiddenGingiva={hiddenGingiva}
+            onDelivery={setDelivery}
             findings={findings}
             selectedToothId={selectedToothId}
             hoveredTooth={hoveredTooth}
             onHoverTooth={setHoveredTooth}
             onSelectTooth={onSelectTooth}
+            onSelectSurface={onSelectSurface}
           />
         </Canvas>
         <span className="orbit-instructions">Drag to rotate · Scroll to zoom</span>
@@ -535,6 +579,16 @@ export function DentalArch3D({
             </button>
             <span className="gum-xray-state">{gumXray ? 'On' : 'Off'}</span>
           </div>
+          {delivery && delivery !== 'legacy' && (
+            <div className="jaw-preset-buttons gum-visibility-buttons" aria-label="Gum visibility">
+              {(['upper', 'lower'] as const).map((arch) => (
+                <button key={arch} type="button" aria-pressed={!hiddenGingiva.has(arch)}
+                  onClick={() => toggleGingivaVisibility(arch)}>
+                  {arch === 'upper' ? 'Upper gums' : 'Lower gums'}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

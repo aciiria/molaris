@@ -4,7 +4,7 @@ import test from 'node:test'
 import { Mesh, MeshStandardMaterial, Vector3 } from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { fdiTeeth, getToothByNumber } from '../src/data/fdiTeethData.ts'
-import { activeDentalModel } from '../src/viewer/dentalModelConfig.ts'
+import { legacyDentalModel } from '../src/viewer/dentalModelConfig.ts'
 import { isWithin, prepareDentalModel } from '../src/viewer/prepareDentalModel.ts'
 import { applyAuthoredToothAppearance, cloneAuthoredMaterials } from '../src/viewer/authoredMaterials.ts'
 
@@ -78,14 +78,14 @@ function findNode(nodes, name) {
 test('bundled legacy GLB keeps the 16 upper teeth and legacy aliases', async () => {
   const bytes = await readFile(new URL('../public/dental-arch.glb', import.meta.url))
   const gltf = await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')
-  const model = prepareDentalModel(gltf, activeDentalModel)
+  const model = prepareDentalModel(gltf, legacyDentalModel)
   assert.equal(model.toothRoots.size, 16)
   assert.equal(model.toothRoots.get('23').name, 'Tooth_11')
   assert.equal(model.toothRoots.get('28').name, 'Tooth_16')
   assert.equal(model.toothRoots.has('36'), false)
   assert.ok(isWithin(model.lowerGingiva, model.lowerJawPivot))
   assert.ok(isWithin(model.toothRoots.get('11'), model.upperArch))
-  assert.throws(() => prepareDentalModel(gltf, { ...directConfig, url: activeDentalModel.url }), /requires legacy-scan/)
+  assert.throws(() => prepareDentalModel(gltf, { ...directConfig, url: legacyDentalModel.url }), /requires legacy-scan/)
 })
 
 test('direct FDI GLB indexes all 32 roots and handles child primitives and authored materials', async () => {

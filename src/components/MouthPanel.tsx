@@ -1,7 +1,7 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { ViewerErrorBoundary } from '../viewer/ViewerErrorBoundary'
 import type { PointerEvent } from 'react'
-import type { ChartFinding, DentalTooth, FdiToothNumber } from '../types/dental'
+import type { ChartFinding, DentalSurface, DentalTooth, FdiToothNumber } from '../types/dental'
 
 const DentalArch3D = lazy(() =>
   import('./DentalArch3D').then((module) => ({
@@ -15,6 +15,7 @@ interface MouthPanelProps {
   findings: readonly ChartFinding[]
   selectedToothId: FdiToothNumber | undefined
   onSelectTooth: (tooth: DentalTooth) => void
+  onSelectSurface: (tooth: DentalTooth, surface: DentalSurface) => void
 }
 
 interface DrawingPoint {
@@ -39,6 +40,7 @@ export function MouthPanel({
   findings,
   selectedToothId,
   onSelectTooth,
+  onSelectSurface,
 }: MouthPanelProps) {
   const [expanded, setExpanded] = useState(false)
   const [drawingEnabled, setDrawingEnabled] = useState(false)
@@ -173,6 +175,7 @@ export function MouthPanel({
                 findings={findings}
                 selectedToothId={selectedToothId}
                 onSelectTooth={onSelectTooth}
+                onSelectSurface={onSelectSurface}
               />
             </Suspense>
           </ViewerErrorBoundary>

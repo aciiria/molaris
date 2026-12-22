@@ -671,6 +671,22 @@
   line-height: 1.4;
 }
 
+.tooth-visibility-button {
+  align-self: flex-start;
+  padding: 2px 5px;
+  color: #23445d;
+  background: #f5fafc;
+  border: 1px solid #dce5ee;
+  border-radius: 5px;
+  font-size: 9px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.gum-visibility-buttons {
+  justify-content: flex-start;
+}
+
 .orbit-instructions {
   position: absolute;
   z-index: 1;

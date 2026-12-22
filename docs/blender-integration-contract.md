@@ -1,5 +1,7 @@
 # MOLARIS Web and Blender export contract
 
+The shipped Phase 7 export uses a dedicated direct-FDI profile. See [Phase 7 integration](phase7-model-integration.md) for its actual file names, node naming, metadata types, fallback order and viewer configuration. The generic direct-FDI profile below remains supported for its original fixture.
+
 Export a glTF 2.0 GLB with a stable scene hierarchy. Keep the patient's anatomical side in all identifiers. A direct FDI asset contains exactly 32 logical tooth roots named Tooth_11–Tooth_18, Tooth_21–Tooth_28, Tooth_31–Tooth_38 and Tooth_41–Tooth_48. Each root may be a mesh or a parent of several meshes. Prefixes and digit pairs are case-sensitive in the direct format.
 
 | Custom property on tooth root | Type | Requirement and accepted values |
@@ -27,7 +29,7 @@ Assign the format at the asset configuration boundary. The current /dental-arch.
 
 ## Phase 3 viewer configuration
 
-The active configuration lives in `src/viewer/dentalModelConfig.ts`. The bundled `/dental-arch.glb` remains set to `legacy-scan`. For a reviewed candidate, use a separate local asset path with version `1` and format `direct-fdi`. Keep the legacy configuration available for rollback.
+The configuration lives in `src/viewer/dentalModelConfig.ts`. The bundled `/dental-arch.glb` uses `legacy-scan` and remains available for fallback. The separate Phase 7 path uses `direct-fdi` with the `molaris-v7` profile.
 
 - Export unique `UpperArch` and `LowerArch` nodes outside one another. Each contains its own gingiva, tooth roots and any bone or auxiliary geometry that should render with that arch.
 - Reserve the `Tooth_` prefix for logical tooth roots. Use names such as `Crown_16` and `Root_16` for children. Put the identity properties on the root only.

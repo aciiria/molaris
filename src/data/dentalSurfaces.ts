@@ -17,7 +17,7 @@ export function getDentalSurfaceLabel(tooth: DentalTooth, surface: DentalSurface
   return anatomicalLabels[surface][0]
 }
 
-export function getSurfaceCode(tooth: DentalTooth, label: AnatomicalSurface) {
+export function getSurfaceCode(tooth: DentalTooth, label: string) {
   return tooth.surfaces.find((surface) => getDentalSurfaceLabel(tooth, surface) === label)
 }
 

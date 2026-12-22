@@ -258,6 +258,7 @@ function App() {
               findings={findings}
               selectedToothId={selectedToothId}
               onSelectTooth={handleSelectTooth}
+              onSelectSurface={handleSelectSurface}
             />
             <Odontogram
               selection={selection}
