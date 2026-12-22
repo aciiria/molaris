@@ -56,7 +56,7 @@ test('whole, single, multiple, deselection, cross-tooth, and unsupported surface
   const multi = toggleSurface(single, a, 'O')
   assert.deepEqual(multi.surfaces, ['M', 'O'])
   assert.deepEqual(toggleSurface(multi, a, 'O'), single)
-  assert.deepEqual(toggleSurface(single, a, 'M'), whole)
+  assert.deepEqual(toggleSurface(single, a, 'M'), { kind: 'focused', tooth: '16' })
   assert.deepEqual(toggleSurface(multi, b, 'I'), { kind: 'surfaces', tooth: '31', surfaces: ['I'] })
   assert.equal(toggleSurface(multi, b, 'O'), multi)
   assert.deepEqual(toggleSurface(noSelection, a, 'M'), single)

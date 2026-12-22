@@ -13,7 +13,7 @@ import { noSelection, selectTooth, toggleSurface } from './data/toothSelection'
 import type { ToothSelection } from './data/toothSelection'
 import type {
   ChartFinding,
-  DentalSurface,
+  DentalArea,
   DentalTooth,
 } from './types/dental'
 import './App.css'
@@ -173,7 +173,7 @@ function App() {
     setSelection(selectTooth(tooth.number))
   }
 
-  const handleSelectSurface = (tooth: DentalTooth, surface: DentalSurface) => {
+  const handleSelectSurface = (tooth: DentalTooth, surface: DentalArea) => {
     setSelection((current) => toggleSurface(current, tooth, surface))
   }
 
@@ -256,7 +256,7 @@ function App() {
               jawOpening={jawOpening}
               onJawOpeningChange={setJawOpening}
               findings={findings}
-              selectedToothId={selectedToothId}
+              selection={selection}
               onSelectTooth={handleSelectTooth}
               onSelectSurface={handleSelectSurface}
             />

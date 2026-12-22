@@ -1,15 +1,17 @@
 import { getChartCondition } from './chartConditions.ts'
-import type { ChartConditionType, ChartFinding, DentalSurface, FdiToothNumber } from '../types/dental.ts'
+import type { ChartConditionType, ChartFinding, DentalArea, FdiToothNumber } from '../types/dental.ts'
 
 const conditionPriority: readonly ChartConditionType[] = [
   'missing', 'implant', 'retained-root', 'crown', 'filling',
   'caries', 'fracture', 'root-canal-treated', 'impacted', 'unerupted',
 ]
 
-export function getVisualCondition(findings: readonly ChartFinding[], surface?: DentalSurface) {
+export function getVisualCondition(findings: readonly ChartFinding[], area?: DentalArea) {
   return conditionPriority.find((condition) => findings.some((finding) =>
     finding.condition === condition &&
-    (surface === undefined || !getChartCondition(condition)?.surfaceBased || finding.surfaces.includes(surface)),
+    (area === 'root' || area === 'cervical'
+      ? finding.region === area
+      : !finding.region && (area === undefined || !getChartCondition(condition)?.surfaceBased || finding.surfaces.includes(area))),
   ))
 }
 
@@ -18,6 +20,7 @@ export function appendFinding(findings: ChartFinding[], candidate: ChartFinding)
   const duplicate = findings.some((finding) =>
     finding.tooth === candidate.tooth &&
     finding.condition === candidate.condition &&
+    finding.region === candidate.region &&
     finding.material === candidate.material &&
     finding.treatment === candidate.treatment &&
     finding.status === candidate.status &&

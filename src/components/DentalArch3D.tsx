@@ -1,3 +1,4 @@
+import type { ToothSelection } from '../data/toothSelection'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentRef } from 'react'
 import { Canvas, useFrame, useLoader } from '@react-three/fiber'
@@ -13,13 +14,14 @@ import { activeDentalModel, dentalCamera } from '../viewer/dentalModelConfig'
 import { DentalAssetLoader } from '../viewer/dentalAssetLoader'
 import { getChartSurfaceForHit, isVisible, pickPhase7Surface } from '../viewer/phase7Picking'
 import { isWithin, prepareDentalModel, setDentalVisibility } from '../viewer/prepareDentalModel'
+import { attachAnatomicalTint } from '../viewer/anatomicalTint'
 import { applyAuthoredToothAppearance, cloneAuthoredMaterials } from '../viewer/authoredMaterials'
 import { getToothByNumber } from '../data/fdiTeethData'
 import type {
   ChartConditionType,
   ChartFinding,
   DentalArch,
-  DentalSurface,
+  DentalArea,
   DentalTooth,
   FdiToothNumber,
 } from '../types/dental'
@@ -28,9 +30,9 @@ interface DentalArch3DProps {
   jawOpening: number
   onJawOpeningChange: (degrees: number) => void
   findings: readonly ChartFinding[]
-  selectedToothId: FdiToothNumber | undefined
+  selection: ToothSelection
   onSelectTooth: (tooth: DentalTooth) => void
-  onSelectSurface: (tooth: DentalTooth, surface: DentalSurface) => void
+  onSelectSurface: (tooth: DentalTooth, surface: DentalArea) => void
 }
 
 type ToothInteraction = 'normal' | 'hovered' | 'selected'
@@ -147,7 +149,7 @@ function createToothMaterials() {
 interface DentalSceneProps
   extends Pick<
     DentalArch3DProps,
-    'jawOpening' | 'findings' | 'selectedToothId' | 'onSelectTooth' | 'onSelectSurface'
+    'jawOpening' | 'findings' | 'selection' | 'onSelectTooth' | 'onSelectSurface'
   > {
   gumXray: boolean
   hiddenTeeth: ReadonlySet<FdiToothNumber>
@@ -164,7 +166,7 @@ function DentalScene({
   hiddenGingiva,
   onDelivery,
   findings,
-  selectedToothId,
+  selection,
   hoveredTooth,
   onHoverTooth,
   onSelectTooth,
@@ -182,8 +184,16 @@ function DentalScene({
     const authored = config.format === 'direct-fdi'
       ? [prepared.upperArch, prepared.lowerJawPivot].flatMap(cloneAuthoredMaterials)
       : []
-    return { ...prepared, authored }
-  }, [gltf, config])
+    const materials = authored.map((binding) => {
+      const id = prepared.toothMeshes.get(binding.mesh)
+      const root = id && prepared.toothRoots.get(id)
+      const tint = phase7 && root
+        ? attachAnatomicalTint(binding.mesh, binding.material, root)
+        : undefined
+      return { ...binding, tint }
+    })
+    return { ...prepared, authored: materials }
+  }, [gltf, config, phase7])
 
   const toothMaterials = useMemo(() => createToothMaterials(), [])
   const gumMaterial = useMemo(
@@ -216,18 +226,21 @@ function DentalScene({
 
   useEffect(() => {
     function getInteraction(tooth: FdiToothNumber): ToothInteraction {
-      if (selectedToothId === tooth) return 'selected'
+      if (selection.kind !== 'none' && selection.tooth === tooth) {
+        return selection.kind === 'tooth' ? 'selected' : 'normal'
+      }
       return hoveredTooth === tooth ? 'hovered' : 'normal'
     }
 
     if (config.format === 'direct-fdi') {
       setDentalVisibility(model, hiddenTeeth, hiddenGingiva)
-      for (const { mesh, material, source } of model.authored) {
+      for (const { mesh, material, source, tint } of model.authored) {
         const tooth = model.toothMeshes.get(mesh)
-        const condition = tooth && getVisualCondition(toothConditions.get(tooth) ?? [])
+        const toothFindings = tooth ? toothConditions.get(tooth) ?? [] : []
+        const condition = getVisualCondition(toothFindings)
         const isGingiva = isWithin(mesh, model.upperGingiva) || isWithin(mesh, model.lowerGingiva)
         const factor = isGingiva && gumXray ? 0.35
-          : condition === 'missing' ? (tooth === selectedToothId ? 0.42 : 0.18)
+          : condition === 'missing' ? (tooth && getInteraction(tooth) === 'selected' ? 0.42 : 0.18)
           : 1
         setMaterialBaseOpacity(
           material,
@@ -236,6 +249,17 @@ function DentalScene({
           source.depthWrite && factor === 1,
         )
         if (tooth) {
+          const areas = selection.kind !== 'none' && selection.tooth === tooth
+            ? selection.kind === 'surfaces' ? selection.surfaces
+              : selection.kind === 'region' ? [selection.region] : []
+            : []
+          const cervical = getVisualCondition(toothFindings, 'cervical')
+          const root = getVisualCondition(toothFindings, 'root')
+          tint?.update(
+            areas,
+            cervical ? getChartCondition(cervical)?.color : undefined,
+            root ? getChartCondition(root)?.color : undefined,
+          )
           applyAuthoredToothAppearance(
             material,
             source,
@@ -285,7 +309,7 @@ function DentalScene({
     gumXray,
     mandibleMaterial,
     model,
-    selectedToothId,
+    selection,
     toothConditions,
     toothMaterials,
     hoveredTooth,
@@ -429,7 +453,7 @@ export function DentalArch3D({
   jawOpening,
   onJawOpeningChange,
   findings,
-  selectedToothId,
+  selection,
   onSelectTooth,
   onSelectSurface,}: DentalArch3DProps) {
   const [hoveredTooth, setHoveredTooth] = useState<FdiToothNumber | null>(null)
@@ -437,6 +461,7 @@ export function DentalArch3D({
   const [delivery, setDelivery] = useState<'meshopt' | 'standard' | 'legacy'>()
   const [hiddenTeeth, setHiddenTeeth] = useState<ReadonlySet<FdiToothNumber>>(() => new Set())
   const [hiddenGingiva, setHiddenGingiva] = useState<ReadonlySet<DentalArch>>(() => new Set())
+  const selectedToothId = selection.kind === 'none' ? undefined : selection.tooth
   const infoTooth = hoveredTooth ?? selectedToothId
   const selectedHidden = selectedToothId !== undefined && hiddenTeeth.has(selectedToothId)
 
@@ -521,7 +546,7 @@ export function DentalArch3D({
             hiddenGingiva={hiddenGingiva}
             onDelivery={setDelivery}
             findings={findings}
-            selectedToothId={selectedToothId}
+            selection={selection}
             hoveredTooth={hoveredTooth}
             onHoverTooth={setHoveredTooth}
             onSelectTooth={onSelectTooth}

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { getDentalSurfaceLabel } from '../data/dentalSurfaces'
+import { dentalRegionLabels, getDentalSurfaceLabel } from '../data/dentalSurfaces'
 import {
   conditionCatalog,
   conditionTabs,
@@ -13,6 +13,7 @@ import type {
   ChartFinding,
   ChartStatusType,
   ChartTreatmentType,
+  DentalRegion,
   DentalSurface,
   DentalTooth,
   FillingMaterial,
@@ -21,12 +22,14 @@ import type {
 interface ConditionPickerProps {
   tooth: DentalTooth | undefined
   selectedSurfaces: readonly DentalSurface[]
+  selectedRegion?: DentalRegion
   onApply: (finding: Omit<ChartFinding, 'id' | 'tooth'>) => void
 }
 
 export function ConditionPicker({
   tooth,
   selectedSurfaces,
+  selectedRegion,
   onApply,
 }: ConditionPickerProps) {
   const [category, setCategory] = useState('all')
@@ -39,13 +42,16 @@ export function ConditionPicker({
       ? conditionCatalog
       : conditionTabs.find((tab) => tab.id === category)?.items ?? []
 
+  const hasArea = !!selectedRegion || selectedSurfaces.length > 0
+
   const applyCondition = (condition: ChartConditionType) => {
     const option = getChartCondition(condition)
-    if (!tooth || !option || (option.surfaceBased && selectedSurfaces.length === 0)) return
+    if (!tooth || !option || (option.surfaceBased && !hasArea)) return
 
     onApply({
       condition,
-      surfaces: option.surfaceBased ? [...selectedSurfaces] : [],
+      surfaces: !selectedRegion && option.surfaceBased ? [...selectedSurfaces] : [],
+      ...(selectedRegion ? { region: selectedRegion } : {}),
       ...(condition === 'filling' && material ? { material } : {}),
       ...(treatment ? { treatment } : {}),
       status,
@@ -71,7 +77,7 @@ export function ConditionPicker({
           </select>
         </label>
         <span className="condition-selection-summary">
-          {!tooth ? 'Select a tooth to chart a condition' : selectedSurfaces.length > 0
+          {!tooth ? 'Select a tooth to chart a condition' : selectedRegion ? `Tooth ${tooth.number} · ${dentalRegionLabels[selectedRegion]}` : selectedSurfaces.length > 0
             ? `Tooth ${tooth.number} · ${selectedSurfaces.map((surface) => `${getDentalSurfaceLabel(tooth, surface)} (${surface})`).join(', ')}`
             : `Tooth ${tooth.number} · Select one or more surfaces for surface findings`}
         </span>
@@ -83,9 +89,9 @@ export function ConditionPicker({
             type="button"
             key={item.id}
             className="picker-condition-option"
-            disabled={!tooth || (item.surfaceBased && selectedSurfaces.length === 0)}
+            disabled={!tooth || (item.surfaceBased && !hasArea)}
             title={
-              !tooth ? 'Select a tooth first' : item.surfaceBased && selectedSurfaces.length === 0
+              !tooth ? 'Select a tooth first' : item.surfaceBased && !hasArea
                 ? 'Select one or more tooth surfaces first'
                 : `Chart ${item.label} on tooth ${tooth.number}`
             }

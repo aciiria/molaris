@@ -1,7 +1,7 @@
-import { getDentalSurfaceLabel } from '../data/dentalSurfaces'
+import { dentalRegionLabels, getDentalSurfaceLabel } from '../data/dentalSurfaces'
 import { getVisualCondition } from '../data/findingRules'
 import type { ToothSelection } from '../data/toothSelection'
-import { getToothDiagram } from './toothDiagram'
+import { getToothDiagram, toothRegionPath } from './toothDiagram'
 import { fdiTeeth, getToothByNumber } from '../data/fdiTeethData'
 import {
   getChartCondition,
@@ -9,6 +9,8 @@ import {
 import { ConditionPicker } from './ConditionPicker'
 import type {
   ChartFinding,
+  DentalArea,
+  DentalRegion,
   DentalSurface,
   DentalTooth,
 } from '../types/dental'
@@ -18,7 +20,7 @@ interface OdontogramProps {
   onSelectTooth: (tooth: DentalTooth) => void
   onClearSelection: () => void
   findings: readonly ChartFinding[]
-  onSelectSurface: (tooth: DentalTooth, surface: DentalSurface) => void
+  onSelectSurface: (tooth: DentalTooth, surface: DentalArea) => void
   onClearTooth: (tooth: DentalTooth) => void
   onApplyFinding: (
     finding: Omit<ChartFinding, 'id' | 'tooth'>,
@@ -29,9 +31,10 @@ interface ToothCellProps {
   tooth: DentalTooth
   findings: readonly ChartFinding[]
   selectedSurfaces: readonly DentalSurface[]
+  selectedRegion?: DentalRegion
   isWholeToothSelected: boolean
   onSelectTooth: (tooth: DentalTooth) => void
-  onSelectSurface: (tooth: DentalTooth, surface: DentalSurface) => void
+  onSelectSurface: (tooth: DentalTooth, surface: DentalArea) => void
   onClearTooth: (tooth: DentalTooth) => void
 }
 
@@ -54,12 +57,15 @@ function ToothCell({
   tooth,
   findings,
   selectedSurfaces,
+  selectedRegion,
   isWholeToothSelected,
   onSelectTooth,
   onSelectSurface,
   onClearTooth,
 }: ToothCellProps) {
   const toothFindings = findings.filter((finding) => finding.tooth === tooth.number)
+  const regionCondition = selectedRegion && getVisualCondition(toothFindings, selectedRegion)
+  const regionLabel = selectedRegion && dentalRegionLabels[selectedRegion]
   const isUpper = tooth.arch === 'upper'
   const toothNumber = (
     <button
@@ -83,8 +89,8 @@ function ToothCell({
     >
       {!isUpper && toothNumber}
       <svg
-        className="tooth-surface-map"
-        viewBox="0 0 48 48"
+        className={selectedRegion ? "tooth-surface-map has-region" : "tooth-surface-map"}
+        viewBox={selectedRegion ? "0 0 48 63" : "0 0 48 48"}
         role="group"
         aria-label={`Tooth ${tooth.number} chart surfaces`}
       >
@@ -125,6 +131,28 @@ function ToothCell({
             </path>
           )
         })}
+        {selectedRegion && (
+          <path
+            className="chart-surface-zone chart-region-zone is-focused"
+            d={toothRegionPath}
+            fill={regionCondition ? getChartCondition(regionCondition)?.color : '#a8cfee'}
+            role="button"
+            tabIndex={0}
+            aria-label={`Tooth ${tooth.number} — ${regionLabel}`}
+            aria-pressed={true}
+            onClick={(event) => {
+              if (event.detail !== 2) onSelectSurface(tooth, selectedRegion)
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                onSelectSurface(tooth, selectedRegion)
+              }
+            }}
+          >
+            <title>{regionLabel}</title>
+          </path>
+        )}
         {getVisualCondition(toothFindings) === 'missing' && (
           <text
             className="missing-tooth-mark"
@@ -153,6 +181,7 @@ export function Odontogram({
   const upperTeeth = getTeethInChartOrder('upper')
   const lowerTeeth = getTeethInChartOrder('lower')
   const selectedTooth = selection.kind === 'none' ? undefined : getToothByNumber(selection.tooth)
+  const activeRegion = selection.kind === 'region' ? selection.region : undefined
   const activeSurfaces = selection.kind === 'surfaces' ? selection.surfaces : []
 
   return (
@@ -168,7 +197,9 @@ export function Odontogram({
         <h2 id="odontogram-title">2D Odontogram</h2>
         <div className="chart-heading-detail">
           <span className="chart-tip">
-            {selectedTooth && activeSurfaces.length > 0
+            {selectedTooth && activeRegion
+              ? `Selected: tooth ${selectedTooth.number} · ${dentalRegionLabels[activeRegion]}`
+              : selectedTooth && activeSurfaces.length > 0
               ? `Selected: tooth ${selectedTooth.number} · ${activeSurfaces.map((surface) => getDentalSurfaceLabel(selectedTooth, surface)).join(', ')}`
               : 'Select one or more surfaces, then choose a condition'}
           </span>
@@ -183,6 +214,7 @@ export function Odontogram({
               tooth={tooth}
               findings={findings}
               selectedSurfaces={selectedTooth?.number === tooth.number ? activeSurfaces : []}
+              selectedRegion={selectedTooth?.number === tooth.number ? activeRegion : undefined}
               isWholeToothSelected={selection.kind === 'tooth' && selection.tooth === tooth.number}
               onSelectTooth={onSelectTooth}
               onSelectSurface={onSelectSurface}
@@ -198,6 +230,7 @@ export function Odontogram({
               tooth={tooth}
               findings={findings}
               selectedSurfaces={selectedTooth?.number === tooth.number ? activeSurfaces : []}
+              selectedRegion={selectedTooth?.number === tooth.number ? activeRegion : undefined}
               isWholeToothSelected={selection.kind === 'tooth' && selection.tooth === tooth.number}
               onSelectTooth={onSelectTooth}
               onSelectSurface={onSelectSurface}
@@ -206,12 +239,23 @@ export function Odontogram({
           ))}
         </div>
       </div>
-      <p className="odontogram-hint">
-        Click surfaces to chart · Double-click a tooth to clear
-      </p>
+      <div className="odontogram-context">
+        <p className="odontogram-hint">Click surfaces to chart · Double-click a tooth to clear</p>
+        {selectedTooth && (
+          <div className="chart-region-actions" role="group" aria-label={`Chart regions for tooth ${selectedTooth.number}`}>
+            {(['root', 'cervical'] as const).map((region) => (
+              <button key={region} type="button" aria-pressed={activeRegion === region}
+                onClick={() => onSelectSurface(selectedTooth, region)}>
+                {dentalRegionLabels[region]}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
       <ConditionPicker
         tooth={selectedTooth}
         selectedSurfaces={activeSurfaces}
+        selectedRegion={activeRegion}
         onApply={onApplyFinding}
       />
     </section>

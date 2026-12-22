@@ -7,6 +7,8 @@ export type DentalArch = 'upper' | 'lower'
 export type DentalSide = 'right' | 'left'
 export type ViewMode = 'clinician' | 'patient'
 export type DentalSurface = 'B' | 'L' | 'M' | 'D' | 'O' | 'I'
+export type DentalRegion = 'root' | 'cervical'
+export type DentalArea = DentalSurface | DentalRegion
 export type DentalFindingSeverity = 'urgent' | 'moderate' | 'preventive'
 export type ChartConditionType =
   | 'missing'
@@ -41,6 +43,7 @@ export interface ChartFinding {
   tooth: FdiToothNumber
   condition: ChartConditionType
   surfaces: readonly DentalSurface[]
+  region?: DentalRegion
   material?: FillingMaterial
   treatment?: ChartTreatmentType
   status?: ChartStatusType

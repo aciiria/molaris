@@ -25,7 +25,7 @@ export function pickPhase7Surface(intersections: readonly Intersection[]) {
 }
 
 export function getChartSurfaceForHit(tooth: DentalTooth, hit: SurfaceHit) {
-  if (hit.region === 'cervical' || hit.region === 'root') return undefined
+  if (hit.region === 'cervical' || hit.region === 'root') return hit.region
   const label = hit.region[0].toUpperCase() + hit.region.slice(1)
   return getSurfaceCode(tooth, label)
 }

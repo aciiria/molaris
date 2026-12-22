@@ -1997,6 +1997,42 @@ body {
   overflow: visible;
 }
 
+.tooth-surface-map.has-region {
+  aspect-ratio: 48 / 63;
+}
+
+.chart-row:has(.has-region) {
+  align-items: start;
+}
+
+.odontogram-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.chart-region-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.chart-region-actions button {
+  padding: 2px 6px;
+  border: 1px solid #dce5ee;
+  border-radius: 5px;
+  background: #f5fafc;
+  color: #23445d;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.chart-region-actions button[aria-pressed='true'] {
+  border-color: #429bd0;
+  background: #e4f1fb;
+}
+
 .chart-surface-zone {
   stroke: #263f5e;
   stroke-width: 1.35;
@@ -2017,6 +2053,11 @@ body {
 .chart-surface-zone.is-focused {
   stroke: #429bd0;
   stroke-width: 2.4;
+}
+
+.chart-region-zone.is-focused:not(:focus-visible):not(:hover) {
+  stroke: #263f5e;
+  stroke-width: 1.35;
 }
 
 .chart-surface-zone.is-central:not(.is-focused):not(:hover):not(:focus-visible) {

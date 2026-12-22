@@ -11,3 +11,5 @@ export function getToothDiagram(tooth: DentalTooth) {
     { surface: positions.center, path: 'M17 17H31V31H17Z' },
   ]
 }
+
+export const toothRegionPath = 'M2 46H46L32 61H16Z'

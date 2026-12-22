@@ -1,4 +1,4 @@
-import type { DentalSurface, DentalTooth } from '../types/dental.ts'
+import type { DentalRegion, DentalSurface, DentalTooth } from '../types/dental.ts'
 
 const anatomicalLabels = {
   B: ['Labial', 'Buccal'],
@@ -30,3 +30,5 @@ export function getChartSurfacePositions(tooth: DentalTooth) {
     center: tooth.surfaces.includes('I') ? 'I' : 'O',
   } as const
 }
+
+export const dentalRegionLabels: Record<DentalRegion, string> = { root: 'Root', cervical: 'Cervical' }

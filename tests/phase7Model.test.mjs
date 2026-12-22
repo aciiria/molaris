@@ -105,11 +105,11 @@ for (const row of mapping.teeth) {
   })
 }
 
-test('crown labels map to chart codes while cervical and root retain whole-tooth selection', () => {
+test('crown labels map to chart codes and retains distinct cervical and root selections', () => {
   const row = getToothByNumber('11')
   for (const [region, code] of [
     ['labial', 'B'], ['palatal', 'L'], ['mesial', 'M'], ['distal', 'D'], ['incisal', 'I'],
-    ['cervical', undefined], ['root', undefined],
+    ['cervical', 'cervical'], ['root', 'root'],
   ]) {
     assert.equal(getChartSurfaceForHit(row, { region }), code)
   }

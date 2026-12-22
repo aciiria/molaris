@@ -4,9 +4,9 @@ import {
   statusOptions,
   treatmentOptions,
 } from '../data/chartConditions'
-import { getDentalSurfaceLabel } from '../data/dentalSurfaces'
+import { dentalRegionLabels, getDentalSurfaceLabel } from '../data/dentalSurfaces'
 import { getConflictingTeeth } from '../data/findingRules'
-import { getToothDiagram } from './toothDiagram'
+import { getToothDiagram, toothRegionPath } from './toothDiagram'
 import { getToothByNumber } from '../data/fdiTeethData'
 import type {
   ChartFinding,
@@ -21,13 +21,13 @@ interface AddedFindingsProps {
 function FindingToothMap({ finding }: { finding: ChartFinding }) {
   const option = getChartCondition(finding.condition)
   const tooth = getToothByNumber(finding.tooth)
-  const isWholeTooth = !option?.surfaceBased
+  const isWholeTooth = !finding.region && !option?.surfaceBased
   if (!tooth) return null
 
   return (
     <svg
       className={`finding-tooth-map condition-${finding.condition}`}
-      viewBox="0 0 48 48"
+      viewBox={finding.region ? "0 0 48 63" : "0 0 48 48"}
       aria-label={`Tooth ${finding.tooth} affected area`}
       role="img"
     >
@@ -43,6 +43,7 @@ function FindingToothMap({ finding }: { finding: ChartFinding }) {
           />
         )
       })}
+      {finding.region && <path d={toothRegionPath} fill={option?.color ?? '#fff'} className="is-affected" />}
     </svg>
   )
 }
@@ -76,7 +77,7 @@ export function AddedFindings({
           {findings.map((finding) => {
             const option = getChartCondition(finding.condition)
             const tooth = getToothByNumber(finding.tooth)
-            const surfaceText =
+            const surfaceText = finding.region ? dentalRegionLabels[finding.region] :
               finding.surfaces.length > 0
                 ? tooth
                   ? finding.surfaces
