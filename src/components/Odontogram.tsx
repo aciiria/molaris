@@ -1,3 +1,4 @@
+import { Plus, Undo2, Redo2 } from 'lucide-react'
 import { useState } from 'react'
 import { clinicalRules, getRootIndicator, isExistingFinding, rootIndicatorLabels, rootIndicatorSymbols } from '../data/clinicalRules'
 import type { FindingInput, RootIndicator } from '../data/clinicalRules'
@@ -8,6 +9,7 @@ import type { ToothSelection } from '../data/toothSelection'
 import { getToothDiagram, toothRegionPath } from './toothDiagram'
 import { fdiTeeth, getToothByNumber } from '../data/fdiTeethData'
 import {
+  getChartingColor,
   getChartCondition,
 } from '../data/chartConditions'
 import { ConditionPicker } from './ConditionPicker'
@@ -19,9 +21,17 @@ import type {
   DentalRegion,
   DentalSurface,
   DentalTooth,
+  FdiToothNumber,
 } from '../types/dental'
 
 interface OdontogramProps {
+  additiveMode: boolean
+  setAdditiveMode: (enabled: boolean) => void
+  planning: boolean
+  onNewExamination: () => void
+  onRedo: () => void
+  canRedo: boolean
+  hasInformation: boolean
   selection: ToothSelection
   onSelectTooth: (tooth: DentalTooth, additive?: boolean) => void
   onClearSelection: () => void
@@ -29,6 +39,10 @@ interface OdontogramProps {
   onSelectSurface: (tooth: DentalTooth, surface: DentalArea, additive?: boolean, rootSurface?: RootSurface) => void
   onClearTooth: (tooth: DentalTooth, additive?: boolean) => void
   onApplyFinding: (finding: FindingInput) => string | undefined
+  onUndo: () => void
+  canUndo: boolean
+  onClearAll: () => void
+  onDeleteTeeth: (teeth: readonly FdiToothNumber[]) => void
 }
 
 interface ToothCellProps {
@@ -42,6 +56,7 @@ interface ToothCellProps {
   onSelectTooth: (tooth: DentalTooth, additive?: boolean) => void
   onSelectSurface: (tooth: DentalTooth, surface: DentalArea, additive?: boolean, rootSurface?: RootSurface) => void
   onClearTooth: (tooth: DentalTooth, additive?: boolean) => void
+  deleteMode: boolean
 }
 
 function getTeethInChartOrder(arch: DentalTooth['arch']) {
@@ -70,6 +85,7 @@ function ToothCell({
   onSelectTooth,
   onSelectSurface,
   onClearTooth,
+  deleteMode,
 }: ToothCellProps) {
   const toothFindings = findings.filter((finding) => finding.tooth === tooth.number)
   const structure = getStructuralAppearance(toothFindings)
@@ -87,7 +103,12 @@ function ToothCell({
     const symbol = rootIndicatorSymbols[getRootIndicator(finding)!]
     return finding.recordKind === 'planned' ? `P:${symbol}` : symbol
   }))]
-  const positionMark = structure === 'missing' ? '×' : structure === 'implant' ? 'I' : null
+  const positionMark = structure === 'missing' ? 'X' : structure === 'implant' ? 'I' : null
+  const ringCondition = toothFindings.find(
+    (finding) =>
+      (finding.condition === 'crown' || finding.condition === 'impacted') &&
+      isExistingFinding(finding),
+  )?.condition
   const mobility = toothFindings.find((finding) => finding.condition === 'mobility' && isExistingFinding(finding))
   const hasPlan = toothFindings.some((finding) => finding.recordKind === 'planned')
   function additive(event: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }) {
@@ -100,7 +121,7 @@ function ToothCell({
       className="tooth-cell-number"
       aria-label={`Select whole tooth ${tooth.number}`}
       aria-pressed={isWholeToothSelected}
-      onClick={(event) => onSelectTooth(tooth, additive(event))}
+      onClick={(event) => onSelectTooth(tooth, deleteMode || additive(event))}
     >
       {tooth.number}
     </button>
@@ -111,7 +132,7 @@ function ToothCell({
       className={`tooth-cell${isWholeToothSelected ? ' is-whole-selected' : ''}${structure === 'retained-root' || structure === 'implant' ? ' has-absent-crown' : ''}`}
       onDoubleClick={(event) => {
         event.preventDefault()
-        onClearTooth(tooth)
+        if (!deleteMode) onClearTooth(tooth)
       }}
     >
       {!isUpper && toothNumber}
@@ -126,6 +147,24 @@ function ToothCell({
           const isFocused = selectedSurfaces.includes(surface)
           const label = getDentalSurfaceLabel(tooth, surface)
           const isCentral = surface === 'O' || surface === 'I'
+          const filling =
+            condition === 'filling'
+              ? toothFindings.find(
+                  (finding) =>
+                    finding.condition === 'filling' &&
+                    isExistingFinding(finding) &&
+                    !finding.region &&
+                    finding.surfaces.includes(surface),
+                )
+              : undefined
+          const fill =
+            condition === 'missing' ||
+            condition === 'crown' ||
+            condition === 'impacted'
+              ? '#fff'
+              : condition
+                ? getChartingColor(condition, filling?.material)
+                : '#fff'
 
           return (
             <path
@@ -137,20 +176,21 @@ function ToothCell({
                 isFocused ? 'is-focused' : '',
               ].filter(Boolean).join(' ')}
               d={path}
-              fill={
-                (condition && getChartCondition(condition)?.color) ?? '#fff'
-              }
+              fill={fill}
               role="button"
               tabIndex={0}
               aria-label={`Tooth ${tooth.number} — ${label} (${surface})`}
               aria-pressed={isFocused}
               onClick={(event) => {
-                if (event.detail !== 2) onSelectSurface(tooth, surface, additive(event))
+                if (event.detail === 2) return
+                if (deleteMode) onSelectTooth(tooth, true)
+                else onSelectSurface(tooth, surface, additive(event))
               }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault()
-                  onSelectSurface(tooth, surface, additive(event))
+                  if (deleteMode) onSelectTooth(tooth, true)
+                  else onSelectSurface(tooth, surface, additive(event))
                 }
               }}
             >
@@ -162,25 +202,37 @@ function ToothCell({
           <path
             className={`chart-surface-zone chart-region-zone${selectedRegion ? ' is-focused' : ''}`}
             d={toothRegionPath}
-            fill={regionCondition ? getChartCondition(regionCondition)?.color
-              : displayedRootFinding && isExistingFinding(displayedRootFinding) ? getChartCondition(displayedRootFinding.condition)?.color
+            fill={regionCondition ? getChartingColor(regionCondition, displayedRootFinding?.material)
+              : displayedRootFinding && isExistingFinding(displayedRootFinding) ? getChartingColor(displayedRootFinding.condition, displayedRootFinding.material)
                 : selectedRegion ? '#a8cfee' : '#f5fafc'}
             role="button"
             tabIndex={0}
             aria-label={`Tooth ${tooth.number} — ${regionLabel}`}
             aria-pressed={!!selectedRegion}
             onClick={(event) => {
-              if (event.detail !== 2) onSelectSurface(tooth, chartRegion, additive(event))
+              if (event.detail === 2) return
+              if (deleteMode) onSelectTooth(tooth, true)
+              else onSelectSurface(tooth, chartRegion, additive(event))
             }}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault()
-                onSelectSurface(tooth, chartRegion, additive(event))
+                if (deleteMode) onSelectTooth(tooth, true)
+                else onSelectSurface(tooth, chartRegion, additive(event))
               }
             }}
           >
             <title>{[regionLabel, ...rootFindings.map((finding) => `${finding.recordKind === 'planned' ? 'Planned ' : ''}${getChartCondition(finding.condition)?.label}`)].join(', ')}</title>
           </path>
+        )}
+        {ringCondition && (
+          <circle
+            className={`chart-condition-ring ring-${ringCondition}`}
+            cx="24"
+            cy="24"
+            r="19"
+            aria-hidden="true"
+          />
         )}
         {indicator && markers.length > 0 && (
           <text className="chart-finding-marker" x="24" y="54" aria-hidden="true">{markers.join(' · ')}</text>
@@ -214,8 +266,14 @@ export function Odontogram({
   onSelectSurface,
   onClearTooth,
   onApplyFinding,
+  additiveMode, setAdditiveMode, planning, onRedo, canRedo, hasInformation,
+  onNewExamination,
+  onUndo,
+  canUndo,
+  onClearAll,
+  onDeleteTeeth,
 }: OdontogramProps) {
-  const [additiveMode, setAdditiveMode] = useState(false)
+  const [deleteMode, setDeleteMode] = useState(false)
   const [previewCondition, setPreviewCondition] = useState<ChartConditionType>()
   const batch = getSelectionTargets(selection)
   const upperTeeth = getTeethInChartOrder('upper')
@@ -241,6 +299,7 @@ export function Odontogram({
         onSelectTooth={onSelectTooth}
         onSelectSurface={onSelectSurface}
         onClearTooth={onClearTooth}
+        deleteMode={deleteMode}
       />
     )
   }
@@ -251,14 +310,19 @@ export function Odontogram({
       className="chart-panel"
       aria-labelledby="odontogram-title"
       onKeyDown={(event) => {
-        if (event.key === 'Escape') onClearSelection()
+        if (event.key === 'Escape') {
+          onClearSelection()
+          setDeleteMode(false)
+        }
       }}
     >
       <div className="section-title-row">
-        <h2 id="odontogram-title">2D Odontogram</h2>
+        <h2 id="odontogram-title">2D Charting</h2>
         <div className="chart-heading-detail">
           <span className="chart-tip">
-            {batch.length > 1 ? `Selected: ${batch.map(({ tooth }) => tooth).join(', ')}` : selectedTooth && activeRegion
+            {deleteMode
+              ? `Select teeth to delete${batch.length ? ` · ${batch.length} selected` : ''}`
+              : batch.length > 1 ? `Selected: ${batch.map(({ tooth }) => tooth).join(', ')}` : selectedTooth && activeRegion
               ? `Selected: tooth ${selectedTooth.number} · ${dentalRegionLabels[activeRegion]}`
               : selectedTooth && activeSurfaces.length > 0
               ? `Selected: tooth ${selectedTooth.number} · ${activeSurfaces.map((surface) => getDentalSurfaceLabel(selectedTooth, surface)).join(', ')}`
@@ -266,6 +330,9 @@ export function Odontogram({
           </span>
           <span className="teeth-count">32 teeth</span>
         </div>
+        <button className="new-examination" type="button" onClick={onNewExamination}>
+          <Plus size={17} aria-hidden="true" /> New Examination
+        </button>
       </div>
       <div className="straight-odontogram">
         <div className="chart-row upper-chart-row" aria-label="Upper teeth">
@@ -277,9 +344,63 @@ export function Odontogram({
         </div>
       </div>
       <div className="odontogram-context">
-        <p className="odontogram-hint">Click surfaces to chart · Double-click a tooth to clear</p>
-        <div className="chart-region-actions"><button type="button" aria-pressed={additiveMode} onClick={() => setAdditiveMode(!additiveMode)}>Add teeth</button></div>
-        {selectedTooth && (
+        <p className="odontogram-hint">
+          {deleteMode
+            ? 'Select teeth on the chart, then confirm deletion'
+            : 'Click surfaces to chart · Double-click a tooth to clear'}
+        </p>
+        <div className="chart-region-actions chart-management-actions" role="group" aria-label="Tooth selection and deletion">
+          {!deleteMode && (
+            <button type="button" aria-pressed={additiveMode} onClick={() => setAdditiveMode(!additiveMode)}>
+              Select multiple
+            </button>
+          )}
+          <button type="button" disabled={!batch.length} onClick={onClearSelection}>Clear Selection</button>
+          <button type="button" aria-label="Undo" title="Undo chart change" disabled={!canUndo} onClick={onUndo}><Undo2 size={16} /></button>
+          <button type="button" aria-label="Redo" title="Redo chart change" disabled={!canRedo} onClick={onRedo}><Redo2 size={16} /></button>
+          {deleteMode ? (
+            <>
+              <button
+                type="button"
+                className="is-destructive"
+                disabled={batch.length === 0}
+                onClick={() => {
+                  onDeleteTeeth(batch.map(({ tooth }) => tooth))
+                  onClearSelection()
+                  setDeleteMode(false)
+                }}
+              >
+                Delete selected{batch.length ? ` (${batch.length})` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClearSelection()
+                  setDeleteMode(false)
+                }}
+              >
+                Cancel
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdditiveMode(false)
+                  onClearSelection()
+                  setDeleteMode(true)
+                }}
+              >
+                Delete
+              </button>
+              <button type="button" disabled={!hasInformation} onClick={onClearAll}>
+                Clear All
+              </button>
+            </>
+          )}
+        </div>
+        {!deleteMode && selectedTooth && (
           <div className="chart-region-actions" role="group" aria-label={`Chart regions for tooth ${selectedTooth.number}`}>
             {(['root', 'cervical'] as const).map((region) => (
               <button key={region} type="button" aria-pressed={activeRegion === region}
@@ -290,7 +411,7 @@ export function Odontogram({
           </div>
         )}
       </div>
-      {selectedTooth && activeRegion === 'root' && (
+      {!deleteMode && selectedTooth && activeRegion === 'root' && (
         <div className="chart-region-actions" role="group" aria-label="Exposed root surfaces">
           {(['M', 'D', 'B', 'L'] as const).map((side) => (
             <button key={side} type="button"
@@ -301,14 +422,23 @@ export function Odontogram({
           ))}
         </div>
       )}
-      <ConditionPicker
-        tooth={selectedTooth}
-        selectedSurfaces={activeSurfaces}
-        selectedRegion={activeRegion}
-        selection={selection}
-        onPrepareRoot={setPreviewCondition}
-        onApply={onApplyFinding}
-      />
+      {deleteMode ? (
+        <div className="delete-selection-message" role="status">
+          {batch.length
+            ? `${batch.length} tooth${batch.length === 1 ? '' : 's'} selected`
+            : 'Choose one or more teeth to remove their chart entries.'}
+        </div>
+      ) : (
+        <ConditionPicker
+          planning={planning}
+          tooth={selectedTooth}
+          selectedSurfaces={activeSurfaces}
+          selectedRegion={activeRegion}
+          selection={selection}
+          onPrepareRoot={setPreviewCondition}
+          onApply={onApplyFinding}
+        />
+      )}
     </section>
   )
 }

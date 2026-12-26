@@ -1,24 +1,26 @@
-import { getSelectedTarget } from '../data/toothSelection'
-import { clinicalRules, isExistingFinding } from '../data/clinicalRules'
+import { createChartRenderer } from '../viewer/clinical/renderer.mjs'
+import { getSelectedTarget, getSelectionTargets } from '../data/toothSelection'
+import { clinicalRules } from '../data/clinicalRules'
 import type { ToothSelection } from '../data/toothSelection'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentRef } from 'react'
-import { Canvas, useFrame, useLoader } from '@react-three/fiber'
+import { Canvas, useFrame, useLoader, useThree } from '@react-three/fiber'
 import type { ThreeEvent } from '@react-three/fiber'
-import { OrbitControls } from '@react-three/drei'
+import { Html, OrbitControls } from '@react-three/drei'
 import * as THREE from 'three'
 import {
   conditionCatalog,
   getChartCondition,
+  getChartingColor,
 } from '../data/chartConditions'
 import { getStructuralAppearance, getToothLevelVisualCondition } from '../data/findingRules'
 import { activeDentalModel, dentalCamera } from '../viewer/dentalModelConfig'
 import { DentalAssetLoader } from '../viewer/dentalAssetLoader'
 import { getChartSurfaceForHit, getRootSurfaceForHit, isVisible, pickPhase7Surface } from '../viewer/phase7Picking'
 import { isWithin, prepareDentalModel, setDentalVisibility } from '../viewer/prepareDentalModel'
-import { attachAnatomicalTint, getAnatomicalFindingColors, getAnatomicalRootSurfaceColors } from '../viewer/anatomicalTint'
+import { attachAnatomicalTint } from '../viewer/anatomicalTint'
 import { applyAuthoredToothAppearance, cloneAuthoredMaterials } from '../viewer/authoredMaterials'
-import { getToothByNumber } from '../data/fdiTeethData'
+import { fdiTeeth, getToothByNumber } from '../data/fdiTeethData'
 import type {
   ChartConditionType,
   ChartFinding,
@@ -30,16 +32,114 @@ import type {
 } from '../types/dental'
 
 interface DentalArch3DProps {
+  planning: boolean
+  onPlanChange: (planning: boolean) => void
   jawOpening: number
   onJawOpeningChange: (degrees: number) => void
   findings: readonly ChartFinding[]
   selection: ToothSelection
   onSelectTooth: (tooth: DentalTooth, additive?: boolean) => void
   onSelectSurface: (tooth: DentalTooth, surface: DentalArea, additive?: boolean, rootSurface?: RootSurface) => void
+  onFocusFinding: (findingId: string) => void
 }
 
-function setCrownMeshVisible(mesh: THREE.Mesh, visible: boolean) {
-  mesh.visible = visible
+function createTintCache() {
+  const cache = new WeakMap<THREE.Mesh, ReturnType<typeof attachAnatomicalTint>>()
+  return (mesh: THREE.Mesh, root: THREE.Object3D) => {
+    if (Array.isArray(mesh.material)) return
+    if (!cache.has(mesh)) cache.set(mesh, attachAnatomicalTint(mesh, mesh.material, root))
+    return cache.get(mesh)
+  }
+}
+
+const deferredCleanup = new WeakMap<object, { cancelled: boolean }>()
+const HEALTHY: readonly ChartFinding[] = []
+const NO_HIDDEN_GINGIVA: ReadonlySet<DentalArch> = new Set()
+
+
+function getFindingMarkerLabel(finding: ChartFinding) {
+  if (finding.surfaces.length > 0) return finding.surfaces.join('')
+  if (finding.region === 'root') {
+    return finding.rootSurface ? `R${finding.rootSurface}` : 'ROOT'
+  }
+  if (finding.region === 'cervical') return 'CERV'
+
+  const scope = clinicalRules[finding.condition].scope
+  if (scope === 'crown') return 'CROWN'
+  if (scope === 'endodontic') return 'RCT'
+  if (scope === 'apical') return 'APEX'
+  const label = getChartCondition(finding.condition)?.label ?? finding.condition
+  return label.length <= 5
+    ? label.toUpperCase()
+    : label.split(/\s+/).map((word) => word[0]).join('').toUpperCase()
+}
+
+function FindingMarker({
+  finding,
+  root,
+  isLowerArch,
+  stackIndex,
+  onFocusFinding,
+}: {
+  finding: ChartFinding
+  root: THREE.Object3D
+  isLowerArch: boolean
+  stackIndex: number
+  onFocusFinding: (findingId: string) => void
+}) {
+  const markerRef = useRef<THREE.Group>(null)
+  const localPosition = useMemo(() => {
+    root.updateWorldMatrix(true, true)
+    const bounds = new THREE.Box3()
+    root.traverse((node) => {
+      if (node instanceof THREE.Mesh && !Array.isArray(node.material) && /_Enamel$/i.test(node.material.name)) {
+        bounds.union(new THREE.Box3().setFromObject(node))
+      }
+    })
+    if (bounds.isEmpty()) bounds.setFromObject(root)
+    const worldPosition = bounds.getCenter(new THREE.Vector3())
+    worldPosition.y = (isLowerArch ? bounds.max.y : bounds.min.y) + (isLowerArch ? 1 : -1) * 0.025
+    return root.worldToLocal(worldPosition)
+  }, [isLowerArch, root])
+  const worldPosition = useMemo(() => new THREE.Vector3(), [])
+  const label = getFindingMarkerLabel(finding)
+  const color = getChartingColor(finding.condition, finding.material)
+
+  useFrame(() => {
+    if (!markerRef.current) return
+    root.updateWorldMatrix(true, false)
+    worldPosition.copy(localPosition)
+    root.localToWorld(worldPosition)
+    markerRef.current.position.copy(worldPosition)
+    let node: THREE.Object3D | null = root
+    let visible = true
+    while (node) {
+      visible = visible && node.visible
+      node = node.parent
+    }
+    markerRef.current.visible = visible
+  })
+
+  return (
+    <group ref={markerRef}>
+      <Html center zIndexRange={[30, 0]} className="finding-model-marker-wrap">
+        <button
+          type="button"
+          className="finding-model-marker"
+          style={{ transform: `translateY(${(isLowerArch ? -1 : 1) * stackIndex * 23}px)` }}
+          aria-label={`Show chart entry for tooth ${finding.tooth}, ${label}`}
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation()
+            onFocusFinding(finding.id)
+          }}
+        >
+          <span className="finding-model-marker-dot" style={{ backgroundColor: color }} />
+          <span>{finding.tooth} {label}</span>
+        </button>
+      </Html>
+    </group>
+  )
 }
 
 type ToothInteraction = 'normal' | 'hovered' | 'selected'
@@ -158,9 +258,12 @@ interface DentalSceneProps
     DentalArch3DProps,
     'jawOpening' | 'findings' | 'selection' | 'onSelectTooth' | 'onSelectSurface'
   > {
+  onFocusFinding: (findingId: string) => void
+  showFindingMarkers: boolean
   gumXray: boolean
+  onIssues: (issues: string[]) => void
+  archView: string
   hiddenTeeth: ReadonlySet<FdiToothNumber>
-  hiddenGingiva: ReadonlySet<DentalArch>
   onDelivery: (delivery: 'meshopt' | 'standard' | 'legacy') => void
   hoveredTooth: FdiToothNumber | null
   onHoverTooth: (tooth: FdiToothNumber | null) => void
@@ -169,8 +272,9 @@ interface DentalSceneProps
 function DentalScene({
   jawOpening,
   gumXray,
+  onIssues,
+  archView,
   hiddenTeeth,
-  hiddenGingiva,
   onDelivery,
   findings,
   selection,
@@ -178,8 +282,10 @@ function DentalScene({
   onHoverTooth,
   onSelectTooth,
   onSelectSurface,
+  onFocusFinding,
+  showFindingMarkers,
 }: DentalSceneProps) {
-  const { gltf, config, delivery } = useLoader(DentalAssetLoader, activeDentalModel.url)
+  const { gltf, config, delivery, plan } = useLoader(DentalAssetLoader, activeDentalModel.url)
   const phase7 = config.contract === 'molaris-v7'
   useEffect(() => onDelivery(delivery), [delivery, onDelivery])
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null)
@@ -187,7 +293,7 @@ function DentalScene({
   const lowerArchRef = useRef<THREE.Group>(null)
   const archOpacity = useRef({ upper: 1, lower: 1 })
   const model = useMemo(() => {
-    const prepared = prepareDentalModel(gltf, config)
+    const prepared = prepareDentalModel(gltf, config, plan ? (scene) => createChartRenderer(scene, plan) : undefined)
     const authored = config.format === 'direct-fdi'
       ? [prepared.upperArch, prepared.lowerJawPivot].flatMap(cloneAuthoredMaterials)
       : []
@@ -200,7 +306,60 @@ function DentalScene({
       return { ...binding, tint }
     })
     return { ...prepared, authored: materials }
-  }, [gltf, config, phase7])
+  }, [gltf, config, phase7, plan])
+
+  const { invalidate } = useThree()
+  const { renderer } = model
+  useEffect(() => {
+    if (!renderer) return
+    // Strict Mode replays effects on the same mounted scene.
+    const cleanup = { cancelled: false }
+    const previous = deferredCleanup.get(renderer)
+    if (previous) previous.cancelled = true
+    deferredCleanup.set(renderer, cleanup)
+    return () => {
+      queueMicrotask(() => { if (!cleanup.cancelled) renderer.dispose() })
+    }
+  }, [renderer])
+
+  const updateComponent = useMemo(() => createTintCache(), [])
+  const inspection = useMemo(() => ({
+    opacity(material: THREE.Material, alpha: number) {
+      setMaterialBaseOpacity(material, alpha, alpha < 1, alpha === 1)
+    },
+    decorate(mesh: THREE.Mesh, root: THREE.Object3D, id: FdiToothNumber) {
+      if (!mesh.userData.surfaceMaterial || Array.isArray(mesh.material)) return
+      const target = getSelectedTarget(selection, id)
+      const areas = target?.kind === 'surfaces' ? target.surfaces
+        : target?.kind === 'region' ? [target.region] : []
+      const tooth = getToothByNumber(id)
+      updateComponent(mesh, root)?.update(target?.kind === 'tooth' && tooth
+        ? [...tooth.surfaces, 'root', 'cervical'] : areas,
+        [], [], target?.kind === 'region' ? target.rootSurface : undefined)
+    },
+    hidden: hiddenTeeth, xray: gumXray,
+    selected: new Set(getSelectionTargets(selection).map((target) => target.tooth)),
+  }), [selection, hiddenTeeth, gumXray, updateComponent])
+
+  useEffect(() => {
+    if (!renderer) {
+      if (!phase7 && findings.length) onIssues(['Clinical Core unavailable on the legacy scan.'])
+      else onIssues([])
+      return
+    }
+    let current = true
+    void renderer.reconcile(findings).then((issues) => {
+      if (!current || !issues) return
+      onIssues(issues)
+      invalidate()
+    }).catch((error: Error) => {
+      if (current) {
+        onIssues(['3D model: ' + error.message])
+        invalidate()
+      }
+    })
+    return () => { current = false }
+  }, [findings, renderer, invalidate, onIssues, phase7])
 
   const toothMaterials = useMemo(() => createToothMaterials(), [])
   const gumMaterial = useMemo(
@@ -223,25 +382,24 @@ function DentalScene({
   )
   const toothConditions = useMemo(() => {
     const conditions = new Map<FdiToothNumber, ChartFinding[]>()
-    for (const finding of findings) {
+    for (const finding of phase7 ? HEALTHY : findings) {
       const toothFindings = conditions.get(finding.tooth) ?? []
       toothFindings.push(finding)
       conditions.set(finding.tooth, toothFindings)
     }
     return conditions
-  }, [findings])
+  }, [findings, phase7])
 
-  const anatomicalFindingColors = useMemo(() => {
-    const colors = new Map<FdiToothNumber, { areas: ReturnType<typeof getAnatomicalFindingColors>; root: ReturnType<typeof getAnatomicalRootSurfaceColors> }>()
-    for (const [id, toothFindings] of toothConditions) {
-      const tooth = getToothByNumber(id)
-      if (tooth) colors.set(id, {
-        areas: getAnatomicalFindingColors(tooth, toothFindings),
-        root: getAnatomicalRootSurfaceColors(toothFindings),
-      })
+  const findingMarkerIndexes = useMemo(() => {
+    const indexes = new Map<string, number>()
+    const counts = new Map<FdiToothNumber, number>()
+    for (const finding of findings) {
+      const index = counts.get(finding.tooth) ?? 0
+      indexes.set(finding.id, index)
+      counts.set(finding.tooth, index + 1)
     }
-    return colors
-  }, [toothConditions])
+    return indexes
+  }, [findings])
 
   useEffect(() => {
     function getInteraction(tooth: FdiToothNumber): ToothInteraction {
@@ -251,12 +409,12 @@ function DentalScene({
     }
 
     if (config.format === 'direct-fdi') {
-      setDentalVisibility(model, hiddenTeeth, hiddenGingiva)
+      if (!phase7) setDentalVisibility(model, hiddenTeeth, NO_HIDDEN_GINGIVA)
       for (const { mesh, material, source, tint } of model.authored) {
         const tooth = model.toothMeshes.get(mesh)
         const toothFindings = tooth ? toothConditions.get(tooth) ?? [] : []
-        const condition = getToothLevelVisualCondition(toothFindings)
-        const structure = getStructuralAppearance(toothFindings)
+        const condition = phase7 ? undefined : getToothLevelVisualCondition(toothFindings)
+        const structure = phase7 ? undefined : getStructuralAppearance(toothFindings)
         const isGingiva = isWithin(mesh, model.upperGingiva) || isWithin(mesh, model.lowerGingiva)
         const factor = isGingiva && gumXray ? 0.35
           : structure === 'implant' ? 0.12
@@ -269,15 +427,10 @@ function DentalScene({
           source.depthWrite && factor === 1,
         )
         if (tooth) {
-          if (phase7 && /_Enamel$/i.test(source.name)) {
-            setCrownMeshVisible(mesh, structure !== 'retained-root')
-          }
           const target = getSelectedTarget(selection, tooth)
           const areas = target?.kind === 'surfaces' ? target.surfaces
             : target?.kind === 'region' ? [target.region] : []
-          const colors = anatomicalFindingColors.get(tooth)
-          tint?.update(areas, colors?.areas ?? [], colors?.root ?? [],
-            target?.kind === 'region' ? target.rootSurface : undefined)
+          tint?.update(areas, [], [], target?.kind === 'region' ? target.rootSurface : undefined)
           applyAuthoredToothAppearance(
             material,
             source,
@@ -286,6 +439,8 @@ function DentalScene({
           )
         }
       }
+      renderer?.inspect(inspection)
+      invalidate()
       return
     }
 
@@ -333,9 +488,10 @@ function DentalScene({
     hoveredTooth,
     config.format,
     hiddenTeeth,
-    hiddenGingiva,
-    anatomicalFindingColors,
     phase7,
+    renderer,
+    invalidate,
+    inspection,
   ])
 
   useEffect(
@@ -355,6 +511,7 @@ function DentalScene({
 
   const targetOpening = -THREE.MathUtils.degToRad(jawOpening)
   useFrame((_, delta) => {
+    if (renderer?.tick(performance.now() / 1000)) invalidate()
     const pivot = lowerJawPivot.current
     if (pivot) {
       pivot.rotation.x = THREE.MathUtils.damp(
@@ -366,37 +523,41 @@ function DentalScene({
     }
 
     const polarAngle = controls.current?.getPolarAngle() ?? Math.PI / 2
+    const bothArches = archView === 'both'
     const targetUpperOpacity =
-      polarAngle < 1
+      bothArches && polarAngle < 1
         ? THREE.MathUtils.clamp((polarAngle - 0.5) / 0.5, 0, 1)
         : 1
     const targetLowerOpacity =
-      polarAngle > 2.15
+      bothArches && polarAngle > 2.15
         ? THREE.MathUtils.clamp((2.65 - polarAngle) / 0.5, 0, 1)
         : 1
-    const upperOpacity = THREE.MathUtils.damp(
+    const upperOpacity = !bothArches ? 1 : THREE.MathUtils.damp(
       archOpacity.current.upper,
       targetUpperOpacity,
       6,
       delta,
     )
-    const lowerOpacity = THREE.MathUtils.damp(
+    const lowerOpacity = !bothArches ? 1 : THREE.MathUtils.damp(
       archOpacity.current.lower,
       targetLowerOpacity,
       6,
       delta,
     )
+    if (Math.abs(targetOpening - (pivot?.rotation.x ?? 0)) > 0.0001 ||
+        Math.abs(upperOpacity - targetUpperOpacity) > 0.0001 ||
+        Math.abs(lowerOpacity - targetLowerOpacity) > 0.0001) invalidate()
     archOpacity.current = {
       upper: upperOpacity,
       lower: lowerOpacity,
     }
 
     if (upperArchRef.current) {
-      upperArchRef.current.visible = upperOpacity >= 0.02
+      upperArchRef.current.visible = archView !== 'lower' && upperOpacity >= 0.02
       applyArchOpacityToMeshes(model.upperArch, upperOpacity)
     }
     if (lowerArchRef.current) {
-      lowerArchRef.current.visible = lowerOpacity >= 0.02
+      lowerArchRef.current.visible = archView !== 'upper' && lowerOpacity >= 0.02
       applyArchOpacityToMeshes(model.lowerJawPivot, lowerOpacity)
     }
   })
@@ -404,7 +565,8 @@ function DentalScene({
   function getHit(event: ThreeEvent<PointerEvent | MouseEvent>) {
     if (phase7) {
       const surfaceHit = pickPhase7Surface(event.intersections)
-      return surfaceHit ? { id: String(surfaceHit.fdi), surfaceHit } : undefined
+      if (!surfaceHit) return
+      return { id: String(surfaceHit.fdi), surfaceHit: 'component' in surfaceHit ? undefined : surfaceHit }
     }
     const mesh = event.intersections.find(({ object }) =>
       isVisible(object) && model.toothMeshes.has(object),
@@ -453,6 +615,20 @@ function DentalScene({
         <group ref={lowerArchRef}>
           <primitive object={model.lowerJawPivot} />
         </group>
+        {showFindingMarkers && findings.map((finding) => {
+          const root = model.toothRoots.get(finding.tooth)
+          if (!root) return null
+          return (
+            <FindingMarker
+              key={finding.id}
+              finding={finding}
+              root={root}
+              isLowerArch={getToothByNumber(finding.tooth)?.arch === 'lower'}
+              stackIndex={findingMarkerIndexes.get(finding.id) ?? 0}
+              onFocusFinding={onFocusFinding}
+            />
+          )
+        })}
       </group>
       <OrbitControls
         ref={controls}
@@ -471,52 +647,47 @@ function DentalScene({
 }
 
 export function DentalArch3D({
+  planning, onPlanChange,
   jawOpening,
   onJawOpeningChange,
   findings,
   selection,
   onSelectTooth,
-  onSelectSurface,}: DentalArch3DProps) {
+  onSelectSurface,
+  onFocusFinding,
+}: DentalArch3DProps) {
   const [hoveredTooth, setHoveredTooth] = useState<FdiToothNumber | null>(null)
-  const [gumXray, setGumXray] = useState(false)
+  const mode = planning ? 'proposed' : 'current'
+  const [archView, setArchView] = useState('both')
+  const [issues, setIssues] = useState<string[]>([])
+  const [gumsVisible, setGumsVisible] = useState(true)
+  const [labelsVisible, setLabelsVisible] = useState(true)
   const [delivery, setDelivery] = useState<'meshopt' | 'standard' | 'legacy'>()
-  const [hiddenTeeth, setHiddenTeeth] = useState<ReadonlySet<FdiToothNumber>>(() => new Set())
-  const [hiddenGingiva, setHiddenGingiva] = useState<ReadonlySet<DentalArch>>(() => new Set())
+  const [isolatedTooth, setIsolatedTooth] = useState<FdiToothNumber | null>(null)
+  const hiddenTeeth = useMemo(
+    () => new Set(fdiTeeth
+      .filter((tooth) => isolatedTooth !== null && tooth.number !== isolatedTooth)
+      .map((tooth) => tooth.number)),
+    [isolatedTooth],
+  )
   const selectedToothId = selection.kind === 'none' ? undefined : selection.tooth
-  const infoTooth = hoveredTooth ?? selectedToothId
-  const selectedHidden = selectedToothId !== undefined && hiddenTeeth.has(selectedToothId)
+  const infoTooth = selectedToothId ?? hoveredTooth
 
-  function toggleToothVisibility() {
-    if (!selectedToothId) return
+  function toggleToothIsolation() {
+    if (!selectedToothId) {
+      setIsolatedTooth(null)
+      return
+    }
     setHoveredTooth(null)
-    setHiddenTeeth((current) => {
-      const next = new Set(current)
-      if (!next.delete(selectedToothId)) next.add(selectedToothId)
-      return next
-    })
+    setIsolatedTooth((current) => current === selectedToothId ? null : selectedToothId)
   }
 
-  function toggleGingivaVisibility(arch: DentalArch) {
-    setHiddenGingiva((current) => {
-      const next = new Set(current)
-      if (!next.delete(arch)) next.add(arch)
-      return next
-    })
-  }
   const infoToothFindings = findings.filter(
     (finding) => finding.tooth === infoTooth,
   )
-  const indicators = infoToothFindings.filter(isExistingFinding).flatMap((finding) => {
-    const rule = clinicalRules[finding.condition]
-    if (rule.scope === 'endodontic') return ['RCT recorded · schematic']
-    if (rule.scope === 'apical') return ['Apical finding · location approximate']
-    if (finding.condition === 'implant') return ['Implant position · no implant mesh']
-    if (finding.condition === 'mobility') return [`Mobility grade ${finding.mobilityGrade}`]
-    return []
-  })
   const statusLabels = [
     ...new Set(
-      infoToothFindings.filter(isExistingFinding).map(
+      infoToothFindings.map(
         (finding) =>
           getChartCondition(finding.condition)?.label ?? finding.condition,
       ),
@@ -541,14 +712,6 @@ export function DentalArch3D({
       </div>
 
       <div className="dental-3d-stage" data-model-delivery={delivery}>
-        <div className="arch-view-label arch-view-upper">
-          <span>UPPER</span>
-          <strong>Maxilla</strong>
-        </div>
-        <div className="arch-view-label arch-view-lower">
-          <span>LOWER</span>
-          <strong>Mandible</strong>
-        </div>
         <div className="arch-tooth-info" aria-live="polite">
           <strong>{infoTooth ? 'Tooth ' + infoTooth : 'No tooth selected'}</strong>
           <span>
@@ -556,97 +719,130 @@ export function DentalArch3D({
               ? statusLabels.join(' · ')
               : 'No chart findings'}
           </span>
-          {indicators.length > 0 && <span className="arch-clinical-indicators">{indicators.join(' · ')}</span>}
-          {selectedToothId && delivery && delivery !== 'legacy' && (
-            <button type="button" className="tooth-visibility-button" onClick={toggleToothVisibility}>
-              {selectedHidden ? 'Show' : 'Hide'} tooth {selectedToothId}
+          {(selectedToothId || isolatedTooth) && delivery && delivery !== 'legacy' && (
+            <button type="button" className="tooth-isolation-button" onClick={toggleToothIsolation}>
+              {isolatedTooth && (!selectedToothId || isolatedTooth === selectedToothId)
+                ? 'Show all teeth'
+                : `Isolate tooth ${selectedToothId}`}
             </button>
           )}
         </div>
         <Canvas
-          shadows
+          shadows="percentage"
+          frameloop="demand"
           camera={{ position: dentalCamera.position, fov: dentalCamera.fov }}
           dpr={[1, 1.5]}
           gl={{ antialias: true, alpha: true }}
         >
           <DentalScene
             jawOpening={jawOpening}
-            gumXray={gumXray}
+            gumXray={!gumsVisible}
             hiddenTeeth={hiddenTeeth}
-            hiddenGingiva={hiddenGingiva}
             onDelivery={setDelivery}
+            onIssues={setIssues}
+            archView={archView}
             findings={findings}
             selection={selection}
             hoveredTooth={hoveredTooth}
             onHoverTooth={setHoveredTooth}
             onSelectTooth={onSelectTooth}
             onSelectSurface={onSelectSurface}
+            onFocusFinding={onFocusFinding}
+            showFindingMarkers={labelsVisible}
           />
         </Canvas>
         <span className="orbit-instructions">Drag to rotate · Scroll to zoom</span>
-        <div className="viewer-hud" aria-label="Dental viewer controls">
-          <div className="viewer-jaw-controls">
-            <div className="viewer-hud-heading">
-              <strong>Jaw opening</strong>
-              <output htmlFor="jaw-opening">{jawOpening}°</output>
-            </div>
-            <input
-              id="jaw-opening"
-              type="range"
-              min={0}
-              max={40}
-              step={1}
-              value={jawOpening}
-              aria-label="Jaw opening angle"
-              onChange={(event) =>
-                onJawOpeningChange(Number(event.currentTarget.value))
-              }
-            />
-            <div className="jaw-preset-buttons">
-              <button
-                type="button"
-                aria-pressed={jawOpening === 0}
-                onClick={() => onJawOpeningChange(0)}
-              >
-                Closed (0°)
+        <div className="viewer-arch-controls">
+          <div className="chart-region-actions model-comparison" role="group" aria-label="Visualization mode">
+            {(['current', 'proposed'] as const).map((value) => (
+              <button type="button" key={value} aria-pressed={mode === value}
+                onClick={() => onPlanChange(value === 'proposed')}>
+                {value === 'current' ? 'Current' : 'Proposed'}
               </button>
-              <button
-                type="button"
-                aria-pressed={jawOpening === 35}
-                onClick={() => onJawOpeningChange(35)}
-              >
-                Open (35°)
-              </button>
-            </div>
+            ))}
           </div>
-          <div className="viewer-hud-divider" />
-          <div className="gum-xray-control">
-            <span>Gum X-ray</span>
-            <button
-              type="button"
-              className="gum-xray-switch"
-              role="switch"
-              aria-label="Gum X-ray"
-              aria-checked={gumXray}
-              onClick={() => setGumXray((enabled) => !enabled)}
-            >
-              <span className="gum-xray-switch-thumb" />
-            </button>
-            <span className="gum-xray-state">{gumXray ? 'On' : 'Off'}</span>
-          </div>
-          {delivery && delivery !== 'legacy' && (
-            <div className="jaw-preset-buttons gum-visibility-buttons" aria-label="Gum visibility">
-              {(['upper', 'lower'] as const).map((arch) => (
-                <button key={arch} type="button" aria-pressed={!hiddenGingiva.has(arch)}
-                  onClick={() => toggleGingivaVisibility(arch)}>
-                  {arch === 'upper' ? 'Upper gums' : 'Lower gums'}
+          <div className="arch-visibility" role="group" aria-label="Visible arches">
+            {(['upper', 'lower'] as const).map((arch) => {
+              const label = arch === 'upper' ? 'Upper' : 'Lower'
+              const visible = archView === 'both' || archView === arch
+              return (
+                <button key={arch} type="button" aria-label={label + ' arch'} aria-pressed={visible}
+                  aria-disabled={archView === arch}
+                  title={archView === arch ? 'One arch must remain visible' : (visible ? 'Hide ' : 'Show ') + label.toLowerCase() + ' arch'}
+                  onClick={() => setArchView(current => current === arch ? current
+                    : current !== 'both' ? 'both' : arch === 'upper' ? 'lower' : 'upper')}>
+                  <span className="arch-icon-disc">
+                    <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+                      <g transform={arch === 'lower' ? 'rotate(180 24 24)' : undefined}>
+                        {[-1, 1].map(side => (
+                          <g key={side} transform={side === -1 ? 'translate(48 0) scale(-1 1)' : undefined}
+                            fill="white" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+                            <path d="M25 6 Q29 5 32 8 L30 14 Q27 15 25 12 Z" />
+                            <path d="M33 9 Q37 11 38 15 L34 18 L31 15 Z" />
+                            <rect x="34" y="18" width="7" height="7" rx="2.5" transform="rotate(-15 37 21)" />
+                            <rect x="35" y="26" width="8" height="7" rx="2.5" />
+                            <rect x="35" y="34" width="8" height="8" rx="2.5" />
+                            <path d="m38 29 2 1 m-2 7 2 2" strokeWidth="1" strokeLinecap="round" />
+                          </g>
+                        ))}
+                      </g>
+                    </svg>
+                  </span>
+                  {label}
                 </button>
-              ))}
+              )
+            })}
+          </div>
+        </div>
+        <div className="viewer-hud" aria-label="Dental viewer controls">
+          <div className="viewer-toggle-list">
+            <div className="viewer-toggle-row">
+              <button
+                type="button"
+                className="viewer-toggle"
+                role="switch"
+                aria-label="Model labels"
+                aria-checked={labelsVisible}
+                onClick={() => setLabelsVisible((visible) => !visible)}
+              >
+                <span />
+              </button>
+              <span>Labels</span>
             </div>
-          )}
+            <div className="viewer-toggle-row">
+              <button
+                type="button"
+                className="viewer-toggle"
+                role="switch"
+                aria-label="Gums visible"
+                aria-checked={gumsVisible}
+                onClick={() => setGumsVisible((visible) => !visible)}
+              >
+                <span />
+              </button>
+              <span>Gingival</span>
+            </div>
+            <div className="viewer-toggle-row">
+              <button
+                type="button"
+                className="viewer-toggle"
+                role="switch"
+                aria-label="Jaw opening"
+                aria-checked={jawOpening > 0}
+                onClick={() => onJawOpeningChange(jawOpening > 0 ? 0 : 35)}
+              >
+                <span />
+              </button>
+              <span>Jaw Opening</span>
+            </div>
+          </div>
         </div>
       </div>
-
+      {issues.length > 0 && (
+        <div className="viewer-chart-notices" role="status" aria-label="3D visualization limitations">
+          {issues.map((message) => <div key={message}>{message}</div>)}
+        </div>
+      )}
     </section>
   )
 }

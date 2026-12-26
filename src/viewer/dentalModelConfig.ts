@@ -24,7 +24,7 @@ export const activeDentalModel: DentalModelConfig = {
   version: 1,
   format: 'direct-fdi',
   contract: 'molaris-v7',
-  url: '/dental/v7/molaris.glb',
+  url: '/clinical/healthy.glb',
   standardUrl: '/dental/v7/molaris-v06.glb',
   scale: 1,
   jawPivot: [0, 0.11, 0.53],

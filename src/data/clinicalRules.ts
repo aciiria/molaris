@@ -50,6 +50,10 @@ export function planFindingTargets(selection: ToothSelection, input: FindingInpu
   for (const selection of selections) {
     const tooth = getToothByNumber(selection.tooth)
     if (!tooth) return { error: 'Select a valid permanent tooth.' }
+    if (input.condition === 'non-carious-lesion' && selection.kind === 'tooth') {
+      targets.push({ tooth: tooth.number, surfaces: [], region: 'cervical' })
+      continue
+    }
     if (rule.scope !== 'surfaces') {
       targets.push({ tooth: tooth.number, surfaces: [], ...(rule.scope === 'retained-root' ? { region: 'root' as const } : {}) })
       continue
@@ -64,7 +68,7 @@ export function planFindingTargets(selection: ToothSelection, input: FindingInpu
       }
       targets.push({
         tooth: tooth.number, surfaces: [], region: selection.region,
-        ...(selection.region === 'root' ? { rootSurface: selection.rootSurface } : {}),
+        ...(selection.rootSurface ? { rootSurface: selection.rootSurface } : {}),
       })
     } else if (selection.kind === 'surfaces' && selection.surfaces.length &&
       selection.surfaces.every((surface) => tooth.surfaces.includes(surface))) {

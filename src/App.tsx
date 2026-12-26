@@ -1,11 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import type {
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  PointerEvent as ReactPointerEvent,
-} from 'react'
+import { projectChart } from './viewer/clinical/projection.mjs'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AddedFindings } from './components/AddedFindings'
-import { MolarisLogo } from './components/MolarisLogo'
 import { planFindingTargets } from './data/clinicalRules'
 import type { FindingInput } from './data/clinicalRules'
 import { updateChartSelection } from './data/toothSelection'
@@ -23,29 +18,75 @@ import type {
 import './App.css'
 
 type WorkspaceSection = 'dental-arch-section' | 'odontogram-section'
-type SidebarResizeStart = {
-  pointerId: number
-  startX: number
-  startWidth: number
-}
-
-const DEFAULT_SIDEBAR_WIDTH = 360
-const MIN_SIDEBAR_WIDTH = 260
-const MAX_SIDEBAR_WIDTH = 540
 
 function App() {
   const [activeSection, setActiveSection] =
     useState<WorkspaceSection>('dental-arch-section')
   const [selection, setSelection] = useState<ToothSelection>(() => selectTooth('16'))
-  const [findings, setFindings] = useState<ChartFinding[]>([])
-  const [jawOpening, setJawOpening] = useState(0)
-  const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH)
-  const [isResizingSidebar, setIsResizingSidebar] = useState(false)
-  const nextFindingId = useRef(0)
-  const sidebarResizeStart = useRef<SidebarResizeStart | null>(null)
-  const screenColumnsStyle: CSSProperties & { '--sidebar-width': string } = {
-    '--sidebar-width': `${sidebarWidth}px`,
+  const [exam, setExam] = useState(0)
+  const [additiveMode, setAdditiveMode] = useState(false)
+  const [planning, setPlanning] = useState(false)
+  const [history, setHistory] = useState<{ entries: ChartFinding[] }[]>(() => [{ entries: [] }])
+  const [future, setFuture] = useState<typeof history>([])
+  const snapshot = history[history.length - 1]
+  const findings = snapshot.entries
+  const visibleChart = useMemo(() => projectChart(findings, planning ? 'proposed' : 'current'), [findings, planning])
+  const hasInformation = findings.length > 0
+
+  useEffect(() => {
+    if (!hasInformation) return
+    const guard = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [hasInformation])
+
+  function startExamination() {
+    if (hasInformation && !window.confirm('Start a new examination? This discards all unsaved chart entries.')) return
+    setFuture([])
+    setHistory([{ entries: [] }])
+    setFocusedFindingId(null)
+    setPlanning(false)
+    setAdditiveMode(false)
+    setSelection(noSelection)
+    setJawOpening(20)
+    setExam((id) => id + 1)
   }
+  function setFindings(change: ChartFinding[] | ((entries: ChartFinding[]) => ChartFinding[])) {
+    setFuture([])
+    setHistory((previous) => {
+      const last = previous[previous.length - 1]
+      const current = last.entries
+      const next = typeof change === 'function' ? change(current) : change
+      if (next === current || (!next.length && !current.length)) return previous
+      return [...previous.slice(-49), { ...last, entries: next }]
+    })
+  }
+  function redoChart() {
+    const next = future.at(-1)
+    if (!next) return
+    setHistory((previous) => [...previous, next])
+    setFuture((previous) => previous.slice(0, -1))
+    setFocusedFindingId(null)
+    setSelection(noSelection)
+  }
+  function undoChart() {
+    if (history.length < 2) return
+    setFuture((previous) => [...previous, snapshot])
+    setHistory((previous) => {
+      if (previous.length <= 1) return previous
+      const restored = previous[previous.length - 2]
+      return [...previous.slice(0, -2), restored]
+    })
+    setFocusedFindingId(null)
+    setSelection(noSelection)
+  }
+  const [focusedFindingId, setFocusedFindingId] = useState<string | null>(null)
+  const [focusPulse, setFocusPulse] = useState(0)
+  const [jawOpening, setJawOpening] = useState(20)
+  const nextFindingId = useRef(0)
 
   useEffect(() => {
     const sectionIds: WorkspaceSection[] = [
@@ -119,72 +160,59 @@ function App() {
     })
   }
 
-  const handleSidebarResizePointerDown = (
-    event: ReactPointerEvent<HTMLDivElement>,
-  ) => {
-    if (event.button !== 0) return
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    sidebarResizeStart.current = {
-      pointerId: event.pointerId,
-      startX: event.clientX,
-      startWidth: sidebarWidth,
-    }
-    setIsResizingSidebar(true)
-  }
-
-  const handleSidebarResizePointerMove = (
-    event: ReactPointerEvent<HTMLDivElement>,
-  ) => {
-    const dragStart = sidebarResizeStart.current
-    if (!dragStart || dragStart.pointerId !== event.pointerId) return
-
-    const width = Math.round(
-      dragStart.startWidth + dragStart.startX - event.clientX,
-    )
-    setSidebarWidth(
-      Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, width)),
-    )
-  }
-
-  const finishSidebarResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (sidebarResizeStart.current?.pointerId !== event.pointerId) return
-    sidebarResizeStart.current = null
-    setIsResizingSidebar(false)
-  }
-
-  const handleSidebarResizeKeyDown = (
-    event: ReactKeyboardEvent<HTMLDivElement>,
-  ) => {
-    const adjustment = event.shiftKey ? 40 : 16
-    let width: number | null = null
-
-    if (event.key === 'ArrowLeft') width = sidebarWidth + adjustment
-    if (event.key === 'ArrowRight') width = sidebarWidth - adjustment
-    if (event.key === 'Home') width = MIN_SIDEBAR_WIDTH
-    if (event.key === 'End') width = MAX_SIDEBAR_WIDTH
-
-    if (width !== null) {
-      event.preventDefault()
-      setSidebarWidth(
-        Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, width)),
-      )
-    }
-  }
-
   const handleSelectTooth = (tooth: DentalTooth, additive = false) => {
-    setSelection((current) => updateChartSelection(current, tooth, undefined, additive))
+    setSelection((current) => updateChartSelection(current, tooth, undefined, additive || additiveMode))
   }
 
   const handleSelectSurface = (tooth: DentalTooth, surface: DentalArea, additive = false, rootSurface?: RootSurface) => {
-    setSelection((current) => updateChartSelection(current, tooth, surface, additive, rootSurface))
+    setSelection((current) => updateChartSelection(current, tooth, surface, additive || additiveMode, rootSurface))
+  }
+
+  function editable(entry: ChartFinding) {
+    return (entry.recordKind === 'planned') === planning
+  }
+  function changeMode(next: boolean) {
+    setFocusedFindingId(null)
+    setPlanning(next)
   }
 
   const handleClearTooth = (tooth: DentalTooth) => {
+    if (findings.some((item) => editable(item) && item.tooth === tooth.number) &&
+        !window.confirm('Remove entries in this mode for tooth ' + tooth.number + '?')) return
     setFindings((current) =>
-      current.filter((finding) => finding.tooth !== tooth.number),
+      current.filter((finding) => !editable(finding) || finding.tooth !== tooth.number),
+    )
+    setFocusedFindingId((current) =>
+      current && findings.some(
+        (finding) => finding.id === current && finding.tooth === tooth.number,
+      )
+        ? null
+        : current,
     )
     handleSelectTooth(tooth)
+  }
+
+  const handleClearAllFindings = () => {
+    if (!window.confirm(planning ? 'Clear all proposed entries?' : 'Clear all clinical findings and treatment plans?')) return
+    setFuture([])
+    setHistory((previous) => [...previous.slice(-49), { entries: planning ? findings.filter(entry => entry.recordKind !== 'planned') : [] }])
+    setSelection(noSelection)
+    setFocusedFindingId(null)
+  }
+
+  const handleDeleteTeeth = (teeth: readonly DentalTooth['number'][]) => {
+    const deletedTeeth = new Set(teeth)
+    if (findings.some((finding) => editable(finding) && deletedTeeth.has(finding.tooth)) && !window.confirm('Remove entries in this mode for the selected teeth?')) return
+    setFindings((current) =>
+      current.filter((finding) => !editable(finding) || !deletedTeeth.has(finding.tooth)),
+    )
+    setFocusedFindingId((current) =>
+      current && findings.some(
+        (finding) => finding.id === current && deletedTeeth.has(finding.tooth),
+      )
+        ? null
+        : current,
+    )
   }
 
   const handleChartFinding = (finding: FindingInput) => {
@@ -198,15 +226,15 @@ function App() {
   }
 
   const handleRemoveFinding = (findingId: string) => {
+    if (!window.confirm('Remove this chart entry and its notes?')) return
     setFindings((current) => removeFinding(current, findingId))
+    setFocusedFindingId((current) => current === findingId ? null : current)
   }
 
-  const handleUpdateFindingNotes = (findingId: string, notes: string) => {
-    setFindings((current) =>
-      current.map((finding) =>
-        finding.id === findingId ? { ...finding, notes } : finding,
-      ),
-    )
+  const handleFocusFinding = (findingId: string) => {
+    setFocusedFindingId(findingId)
+    setPlanning(findings.find((finding) => finding.id === findingId)?.recordKind === 'planned')
+    setFocusPulse((current) => current + 1)
   }
 
   return (
@@ -216,90 +244,91 @@ function App() {
       </div>
       <div className="workspace-container">
         <header className="screen-titlebar">
-          <MolarisLogo className="screen-brand-mark" />
           <div className="screen-brand-copy">
-            <h1>Molaris</h1>
-            <p>From 2D clinical charting to 3D patient understanding</p>
+            <h1>MOLARIS</h1>
           </div>
+          <nav className="section-anchor-nav" aria-label="Workspace sections">
+            <button
+              type="button"
+              className={
+                activeSection === 'dental-arch-section'
+                  ? 'section-anchor-tab is-active'
+                  : 'section-anchor-tab'
+              }
+              aria-current={
+                activeSection === 'dental-arch-section' ? 'location' : undefined
+              }
+              onClick={() => scrollToSection('dental-arch-section')}
+            >
+              3D Dental Arch
+            </button>
+            <button
+              type="button"
+              className={
+                activeSection === 'odontogram-section'
+                  ? 'section-anchor-tab is-active'
+                  : 'section-anchor-tab'
+              }
+              aria-current={
+                activeSection === 'odontogram-section' ? 'location' : undefined
+              }
+              onClick={() => scrollToSection('odontogram-section')}
+            >
+              2D Charting
+            </button>
+          </nav>
         </header>
-        <nav className="section-anchor-nav" aria-label="Workspace sections">
-          <button
-            type="button"
-            className={
-              activeSection === 'dental-arch-section'
-                ? 'section-anchor-tab is-active'
-                : 'section-anchor-tab'
-            }
-            aria-current={
-              activeSection === 'dental-arch-section' ? 'location' : undefined
-            }
-            onClick={() => scrollToSection('dental-arch-section')}
-          >
-            3D Dental Arch
-          </button>
-          <button
-            type="button"
-            className={
-              activeSection === 'odontogram-section'
-                ? 'section-anchor-tab is-active'
-                : 'section-anchor-tab'
-            }
-            aria-current={
-              activeSection === 'odontogram-section' ? 'location' : undefined
-            }
-            onClick={() => scrollToSection('odontogram-section')}
-          >
-            2D Odontogram
-          </button>
-        </nav>
-        <div
-          className={`screen-columns${isResizingSidebar ? ' is-resizing' : ''}`}
-          style={screenColumnsStyle}
-        >
+        <div className="screen-columns">
           <section className="screen-left" aria-label="Mouth and dental chart">
             <MouthPanel
+              planning={planning}
+              onPlanChange={changeMode}
+              key={`viewer-${exam}`}
               jawOpening={jawOpening}
               onJawOpeningChange={setJawOpening}
-              findings={findings}
+              findings={visibleChart}
               selection={selection}
               onSelectTooth={handleSelectTooth}
               onSelectSurface={handleSelectSurface}
+              onFocusFinding={handleFocusFinding}
             />
             <Odontogram
+              onNewExamination={startExamination}
+              key={`chart-${exam}`}
+              additiveMode={additiveMode}
+              setAdditiveMode={setAdditiveMode}
+              planning={planning}
+              onRedo={redoChart}
+              canRedo={future.length > 0}
+              hasInformation={planning ? findings.some(editable) : hasInformation}
               selection={selection}
               onSelectTooth={handleSelectTooth}
               onClearSelection={() => setSelection(noSelection)}
-              findings={findings}
+              findings={visibleChart}
               onSelectSurface={handleSelectSurface}
               onClearTooth={handleClearTooth}
               onApplyFinding={handleChartFinding}
+              onUndo={undoChart}
+              canUndo={history.length > 1}
+              onClearAll={handleClearAllFindings}
+              onDeleteTeeth={handleDeleteTeeth}
             />
           </section>
-          <div
-            className="column-resizer"
-            role="separator"
-            tabIndex={0}
-            aria-label="Resize exam findings sidebar"
-            aria-orientation="vertical"
-            aria-valuemin={MIN_SIDEBAR_WIDTH}
-            aria-valuemax={MAX_SIDEBAR_WIDTH}
-            aria-valuenow={sidebarWidth}
-            aria-valuetext={`${sidebarWidth} pixels`}
-            onPointerDown={handleSidebarResizePointerDown}
-            onPointerMove={handleSidebarResizePointerMove}
-            onPointerUp={finishSidebarResize}
-            onPointerCancel={finishSidebarResize}
-            onLostPointerCapture={finishSidebarResize}
-            onKeyDown={handleSidebarResizeKeyDown}
-            onDoubleClick={() => setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)}
-          />
           <AddedFindings
             findings={findings}
+            planning={planning}
+            onPlanChange={changeMode}
             onRemove={handleRemoveFinding}
-            onUpdateNotes={handleUpdateFindingNotes}
+            focusedFindingId={focusedFindingId}
+            focusPulse={focusPulse}
+            onClearFocusedFinding={() => setFocusedFindingId(null)}
           />
         </div>
       </div>
+      <footer className="site-footer">
+        <strong>MOLARIS</strong>
+        <span>© 2026 Andrea Chua</span>
+      </footer>
     </main>
   )
 }

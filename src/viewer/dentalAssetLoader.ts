@@ -7,6 +7,7 @@ import type { DentalModelConfig } from './dentalModelConfig.ts'
 
 interface DentalAsset {
   gltf: GLTF
+  plan?: object
   config: DentalModelConfig
   delivery: 'meshopt' | 'standard' | 'legacy'
 }
@@ -27,22 +28,23 @@ export class DentalAssetLoader extends Loader<DentalAsset> {
       if (config.contract !== 'molaris-v7') {
         return { gltf: await loader.loadAsync(url, onProgress), config, delivery: 'standard' }
       }
-      if (MeshoptDecoder.supported) {
-        try {
-          loader.setMeshoptDecoder(MeshoptDecoder)
-          return { gltf: await loader.loadAsync(url, onProgress), config, delivery: 'meshopt' }
-        } catch (error) {
-          console.warn('MOLARIS Meshopt model unavailable. Trying standard GLB.', error)
-        }
-      }
       try {
-        return {
-          gltf: await loader.loadAsync(config.standardUrl ?? url, onProgress),
-          config,
-          delivery: 'standard',
+        const response = await fetch('/clinical/manifest.json')
+        if (!response.ok) throw Error('Clinical Core manifest unavailable')
+        const plan = await response.json()
+        if (plan.version !== 1 || '/clinical/' + plan.base !== url ||
+            Object.keys(plan.sites).length !== 32) throw Error('Invalid Clinical Core manifest')
+        if (MeshoptDecoder.supported) {
+          try {
+            loader.setMeshoptDecoder(MeshoptDecoder)
+            return { gltf: await loader.loadAsync(url, onProgress), plan, config, delivery: 'meshopt' }
+          } catch (error) {
+            console.warn('Meshopt failed. Trying standard model.', error)
+          }
         }
+        return { gltf: await loader.loadAsync(config.standardUrl ?? url, onProgress), plan, config, delivery: 'standard' }
       } catch (error) {
-        console.warn('MOLARIS standard model unavailable. Loading the legacy scan.', error)
+        console.warn('Phase 7 unavailable. Loading the legacy scan.', error)
       }
       return {
         gltf: await loader.loadAsync(legacyDentalModel.url, onProgress),

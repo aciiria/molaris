@@ -19,8 +19,17 @@ export function pickPhase7Surface(intersections: readonly Intersection[]) {
     const material = Array.isArray(object.material)
       ? object.material[face?.materialIndex ?? 0]
       : object.material
-    return material?.visible && (!material.transparent || material.opacity >= 1)
+    if (!material?.visible) return false
+    if (object.userData.inspectableShell && material.opacity > 0) return true
+    return !material.transparent || material.opacity >= 1
   })
+  if (firstOpaque?.object.userData.internal) {
+    for (let part: Object3D | null = firstOpaque.object; part; part = part.parent) {
+      if (part.userData.toothId) {
+        return { fdi: Number(part.userData.fdiNumber), region: undefined, component: true } as const
+      }
+    }
+  }
   return resolveHit(firstOpaque)
 }
 
@@ -31,7 +40,7 @@ export function getChartSurfaceForHit(tooth: DentalTooth, hit: SurfaceHit) {
 }
 
 export function getRootSurfaceForHit(tooth: DentalTooth, hit: SurfaceHit) {
-  if (hit.region !== 'root') return undefined
+  if (hit.region !== 'root' && hit.region !== 'cervical') return undefined
   const code = getSurfaceCode(tooth, hit.side[0].toUpperCase() + hit.side.slice(1))
   return code === 'M' || code === 'D' || code === 'B' || code === 'L' ? code : undefined
 }

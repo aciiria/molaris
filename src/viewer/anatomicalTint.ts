@@ -68,7 +68,7 @@ export function attachAnatomicalTint(mesh: Mesh, material: Material, root: Objec
     uMolarisRadius: { value: new Vector2(...frame.radius) },
     uMolarisCej: { value: frame.cej },
     uMolarisHeight: { value: frame.height },
-    uMolarisRoot: { value: /_Cementum$/i.test(material.name) },
+    uMolarisRoot: { value: /_Cementum$/i.test(mesh.userData.surfaceMaterial ?? material.name) },
     uMolarisIncisal: { value: frame.edge === 'incisal' },
     uMolarisActive: { value: false },
     uMolarisSelection: { value: getAnatomicalTintMask([]) },
@@ -78,8 +78,11 @@ export function attachAnatomicalTint(mesh: Mesh, material: Material, root: Objec
     uMolarisTint: { value: new Color('#38BDF8').multiplyScalar(0.45) },
   }
 
-  material.customProgramCacheKey = () => `molaris-anatomy-${frame.cej.length}`
-  material.onBeforeCompile = (shader) => {
+  const previousCompile = material.onBeforeCompile.bind(material)
+  const previousKey = material.customProgramCacheKey()
+  material.customProgramCacheKey = () => `${previousKey}-molaris-anatomy-${frame.cej.length}`
+  material.onBeforeCompile = (shader, renderer) => {
+    previousCompile(shader, renderer)
     Object.assign(shader.uniforms, uniforms)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `
@@ -114,8 +117,8 @@ export function attachAnatomicalTint(mesh: Mesh, material: Material, root: Objec
             vec4 rootFinding = uMolarisRootSurfaceColors[side];
             diffuseColor.rgb = mix(diffuseColor.rgb, rootFinding.rgb, rootFinding.a);
           }
-          float selection = region == 6 && uMolarisRootSurface >= 0
-            ? (side == uMolarisRootSurface ? 1.0 : 0.0) : uMolarisSelection[region];
+          float selection = (region == 6 || region == 5) && uMolarisRootSurface >= 0
+            ? (side == uMolarisRootSurface ? uMolarisSelection[region] : 0.0) : uMolarisSelection[region];
           totalEmissiveRadiance += uMolarisTint * selection;
         }
       `)

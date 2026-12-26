@@ -50,7 +50,7 @@ export function toggleSurface(selection: ToothSelection, tooth: DentalTooth, sur
   if (surface === 'root' || surface === 'cervical') {
     return selection.kind === 'region' && selection.tooth === tooth.number && selection.region === surface && selection.rootSurface === rootSurface
       ? { kind: 'focused', tooth: tooth.number }
-      : { kind: 'region', tooth: tooth.number, region: surface, ...(surface === 'root' && rootSurface ? { rootSurface } : {}) }
+      : { kind: 'region', tooth: tooth.number, region: surface, ...(rootSurface ? { rootSurface } : {}) }
   }
   if (!tooth.surfaces.includes(surface)) return selection
   if (selection.kind !== 'surfaces' || selection.tooth !== tooth.number) {

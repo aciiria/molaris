@@ -45,7 +45,7 @@ function validateMetadata(node: Object3D, name: string, tooth: DentalTooth) {
   }
 }
 
-export function prepareDentalModel(gltf: GLTF, config: DentalModelConfig) {
+export function prepareDentalModel<T = undefined>(gltf: Pick<GLTF, 'scene'> & Partial<Pick<GLTF, 'parser'>>, config: DentalModelConfig, atRest?: (root: Group) => T) {
   const { format, version, scale, jawPivot } = config
   if (version !== 1 || (format !== 'legacy-scan' && format !== 'direct-fdi')) {
     throw new Error('Unsupported dental model format or version.')
@@ -67,10 +67,10 @@ export function prepareDentalModel(gltf: GLTF, config: DentalModelConfig) {
   gltf.scene.traverse((node) => sourceNodes.push(node))
   scene.traverse((node) => {
     const source = sourceNodes[names.size]
-    const index = gltf.parser.associations.get(source)?.nodes
+    const index = gltf.parser?.associations.get(source)?.nodes
     // GLTFLoader disambiguates duplicate names. Validate the actual exported names.
-    const exportedName = index === undefined ? undefined : gltf.parser.json.nodes[index]?.name
-    names.set(node, index === undefined ? '' : exportedName ?? '')
+    const exportedName = index === undefined ? undefined : gltf.parser?.json.nodes[index]?.name
+    names.set(node, gltf.parser ? exportedName ?? '' : source.userData.name ?? source.name)
   })
 
   function requiredNode(name: string, meshRequired = false) {
@@ -144,6 +144,7 @@ export function prepareDentalModel(gltf: GLTF, config: DentalModelConfig) {
     })
   }
 
+  const renderer = atRest?.(scene)
   scene.scale.multiplyScalar(scale)
   scene.updateMatrixWorld(true)
   const upperArch = new Group()
@@ -159,7 +160,7 @@ export function prepareDentalModel(gltf: GLTF, config: DentalModelConfig) {
     }
   }
 
-  return { upperArch, lowerJawPivot, upperGingiva, lowerGingiva, toothRoots, toothMeshes }
+  return { renderer, upperArch, lowerJawPivot, upperGingiva, lowerGingiva, toothRoots, toothMeshes }
 }
 
 export function setDentalVisibility(

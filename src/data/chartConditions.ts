@@ -74,7 +74,7 @@ export const conditionTabs: readonly ChartConditionTab[] = [
       },
       {
         id: 'apical-infection', label: 'Apical infection',
-        description: 'Apical finding without a modeled lesion', symbol: 'A', color: '#dd9386',
+        description: 'Infection at the root apex',                 symbol: 'A', color: '#dd9386',
       },
     ],
   },
@@ -132,6 +132,31 @@ export const conditionTabs: readonly ChartConditionTab[] = [
 ]
 
 export const conditionCatalog = conditionTabs.flatMap((tab) => tab.items)
+
+export const chartingColors: Record<ChartConditionType, string> = {
+  caries: '#111111',
+  'non-carious-lesion': '#7ac9a5',
+  filling: '#efd079',
+  fracture: '#4bc7d8',
+  crown: '#ecc96f',
+  'root-canal-treated': '#e3946c',
+  'apical-infection': '#c91643',
+  missing: '#111111',
+  implant: '#7955ba',
+  'retained-root': '#5897eb',
+  mobility: '#803000',
+  impacted: '#9eadd3',
+  unerupted: '#e5a5e8',
+}
+
+export function getChartingColor(
+  condition: ChartConditionType,
+  material?: FillingMaterial,
+) {
+  return condition === 'filling' && material === 'amalgam'
+    ? '#adb0b8'
+    : chartingColors[condition]
+}
 
 export const fillingMaterialOptions: {
   value: FillingMaterial

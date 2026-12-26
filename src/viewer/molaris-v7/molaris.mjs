@@ -1,6 +1,6 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
-import { resolveHit, frameFor } from './surface.mjs'
+import { resolveHit, frameFor } from '../clinical/vendor/surface.mjs'
 export { resolveHit, frameFor }
 
 export async function loadMolaris(url, fallbackURL) {

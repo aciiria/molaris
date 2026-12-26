@@ -1,3 +1,4 @@
+import { Pencil, Undo2, Redo2, Trash2 } from 'lucide-react'
 import type { ToothSelection } from '../data/toothSelection'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { ViewerErrorBoundary } from '../viewer/ViewerErrorBoundary'
@@ -11,11 +12,14 @@ const DentalArch3D = lazy(() =>
 )
 
 interface MouthPanelProps {
+  planning: boolean
+  onPlanChange: (planning: boolean) => void
   jawOpening: number
   onJawOpeningChange: (degrees: number) => void
   findings: readonly ChartFinding[]
   selection: ToothSelection
-  onSelectTooth: (tooth: DentalTooth) => void
+  onFocusFinding: (id: string) => void
+  onSelectTooth: (tooth: DentalTooth, additive?: boolean) => void
   onSelectSurface: (tooth: DentalTooth, surface: DentalArea, additive?: boolean, rootSurface?: RootSurface) => void
 }
 
@@ -36,11 +40,13 @@ function strokePath(points: DrawingPoint[]) {
 }
 
 export function MouthPanel({
+  planning, onPlanChange,
   jawOpening,
   onJawOpeningChange,
   findings,
   selection,
   onSelectTooth,
+  onFocusFinding,
   onSelectSurface,
 }: MouthPanelProps) {
   const [expanded, setExpanded] = useState(false)
@@ -132,38 +138,39 @@ export function MouthPanel({
           >
             <span aria-hidden="true">{expanded ? '×' : '⤢'}</span>
           </button>
-        </div>
 
-        {expanded && (
-          <div
-            className="drawing-toolbar"
-            role="toolbar"
-            aria-label="Mouth drawing tools"
-          >
-            <button
-              type="button"
-              className={drawingEnabled ? 'is-active' : ''}
-              aria-pressed={drawingEnabled}
-              onClick={() => setDrawingEnabled((value) => !value)}
+          {expanded && (
+            <div
+              className="drawing-toolbar"
+              role="group"
+              aria-label="Mouth drawing tools"
             >
-              Draw
-            </button>
-            <button type="button" disabled={historyIndex === 0} onClick={undo}>
-              Undo
-            </button>
-            <button
-              type="button"
-              disabled={historyIndex >= history.length - 1}
-              onClick={redo}
-            >
-              Redo
-            </button>
-            <button type="button" disabled={strokes.length === 0} onClick={clear}>
-              Clear
-            </button>
-            <span>{drawingEnabled ? 'Draw over the viewer' : 'Drawing off'}</span>
-          </div>
-        )}
+              <button
+                type="button"
+                aria-label="Draw" title="Draw"
+                className={drawingEnabled ? 'is-active' : ''}
+                aria-pressed={drawingEnabled}
+                onClick={() => setDrawingEnabled((value) => !value)}
+              >
+                <Pencil aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="Undo drawing" title="Undo drawing" disabled={historyIndex === 0} onClick={undo}>
+                <Undo2 aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label="Redo drawing" title="Redo drawing"
+                disabled={historyIndex >= history.length - 1}
+                onClick={redo}
+              >
+                <Redo2 aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="Clear drawing" title="Clear drawing" disabled={strokes.length === 0} onClick={clear}>
+                <Trash2 aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
 
         <div className="mouth-viewer">
           <ViewerErrorBoundary>
@@ -171,10 +178,13 @@ export function MouthPanel({
               fallback={<div className="mouth-loading">Loading mouth scan…</div>}
             >
               <DentalArch3D
+                planning={planning}
+                onPlanChange={onPlanChange}
                 jawOpening={jawOpening}
                 onJawOpeningChange={onJawOpeningChange}
                 findings={findings}
                 selection={selection}
+                onFocusFinding={onFocusFinding}
                 onSelectTooth={onSelectTooth}
                 onSelectSurface={onSelectSurface}
               />
